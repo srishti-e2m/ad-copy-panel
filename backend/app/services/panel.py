@@ -7,6 +7,7 @@ import re
 import httpx
 from pydantic import ValidationError
 
+from seed.reasons import REASONS
 from .ranking import SHORTLIST_SIZE, moderator_pool, overall_score
 from .copy_pairs import collect_pairs, export_descriptions
 from ..prompts import v4 as prompts
@@ -40,7 +41,7 @@ def index_reviews(payload, schema, expected):
 
 
 async def ask(client, prompt, data, temperature):
-    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
     if not re.fullmatch(r"[A-Za-z0-9._-]+", model):
         raise PanelError("Set GEMINI_MODEL to a Gemini model ID.")
     role, budget = OUTPUT_LIMITS[prompt]
@@ -56,9 +57,13 @@ async def ask(client, prompt, data, temperature):
     )
     response.raise_for_status()
     candidate = response.json()["candidates"][0]
+    if not isinstance(candidate, dict):
+        raise PanelError("The panel received an incomplete response. Please try again.")
     if candidate.get("finishReason") == "MAX_TOKENS":
         logger.warning("Gemini %s hit its %s output token limit", role, budget)
         raise PanelError(f"The {role} reached its output token limit. Try again or use the template fallback.")
+    if candidate.get("finishReason") not in ("STOP", None):
+        raise PanelError(f"The {role} could not finish this request. Try revising the brief.")
     parts = candidate["content"]["parts"]
     return json.loads("".join(part.get("text", "") for part in parts if not part.get("thought")))
 
@@ -161,9 +166,8 @@ def run_demo(brief, seed=None):
         selected.append(pick["id"])
         covered.add(angles[pick["id"]])
     by_id = {row["id"]: row for row in rows}
-    picks = [{"id": i, "reason": by_id[i]["customer"]["reason"] +
-              (" " + by_id[i]["brand"]["reason"] if seed else
-               " Its neutral wording keeps the product the focus.")} for i in selected]
+    picks = [{"id": i, "reason": REASONS[by_id[i]["text"]] if seed else by_id[i]["customer"]["reason"]}
+             for i in selected]
     return rows, picks, export_descriptions(rows, picks), rejected
 
 
@@ -210,5 +214,5 @@ async def run(brief: Brief, seed=None, *, feedback=(), run_mode=None):
     except httpx.RequestError as error:
         logger.warning("Gemini generation request failed: %s", type(error).__name__)
         raise PanelError("The backend could not reach Gemini. Try again shortly.") from error
-    except (KeyError, TypeError, IndexError, ValueError, ValidationError) as error:
+    except (KeyError, TypeError, IndexError, ValueError, AttributeError, ValidationError) as error:
         raise PanelError("An agent returned an unexpected response. Try running the panel again.") from error
