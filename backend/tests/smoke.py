@@ -34,6 +34,17 @@ def assert_http(expected, path, method="GET", body=None, token=None):
         raise AssertionError(f"Expected {expected} for {path}")
 
 
+def assert_ranking(board):
+    assert board["ranking_method"] == "overall_v1"
+    scores = {}
+    for row in board["headlines"]:
+        score = (row["customer"]["score"] + row["brand"]["score"]) / 2
+        assert score == row["overall_score"]
+        if row["brand"]["compliant"] is not False:
+            scores[row["id"]] = score
+    assert [scores[pick["id"]] for pick in board["shortlist"]] == sorted(scores.values(), reverse=True)[:5]
+
+
 for path in ("/", "/workspace", "/how-it-works", "/sign-in", "/account", "/clients", "/client-review"):
     assert "Ad Copy Panel" in call(path)
 assert call("/api/health")["status"] == "ok"
@@ -43,6 +54,7 @@ for example in examples:
     saved = call("/api/briefs/" + example["id"])
     assert len(saved["headlines"]) == 15
     assert len(saved["shortlist"]) == 5
+    assert_ranking(saved)
 
 demo = call("/api/check", "POST", {"text": "x" * 31})
 assert demo["accepted"] is False and demo["count"] == 31
@@ -50,6 +62,7 @@ brief = {"product": "Copper Desk Lamp", "audience": "A student in Pune studying 
          "rules": "Avoid discounts and superlatives."}
 board = call("/api/briefs", "POST", brief)
 url = "/api/briefs/" + board["id"]
+assert_ranking(board)
 assert len(board["headlines"]) == 15
 assert len(board["shortlist"]) == 5
 for headline in board["headlines"]:
@@ -63,6 +76,8 @@ assert not call(star, "PATCH", {"starred": False})["starred"]
 params = urlencode({"campaign": "Desk Lighting", "ad_group": "Copper Lamps", "final_url": "https://example.com/copper"})
 export = list(csv.DictReader(io.StringIO(call(url + "/export.csv?" + params))))
 assert len(export) == 1 and export[0]["Headline 5"] and export[0]["Description 2"]
+for pick in board["shortlist"]:
+    assert export[0][f"Headline {pick['rank']}"] == board["headlines"][pick["id"] - 1]["text"]
 credentials = {"email": f"smoke-{uuid4()}@example.com", "password": "example smoke passphrase 123"}
 session = call("/api/auth/register", "POST", credentials)
 token = session["token"]
@@ -89,6 +104,7 @@ assert call(board_url, token=token)["headlines"][0]["feedback"] == note
 key = call(client_url + "/share", "PATCH", {"enabled": True}, token)["share_key"]
 shared = "/api/shared-client"
 view = call(shared, "POST", {"key": key, "board_id": result["id"]})
+assert_ranking(view["board"])
 assert "feedback" not in view["board"]["headlines"][0] and "client_id" not in view["board"]
 assert_http(404, shared, "POST", {"key": key, "board_id": private["id"]})
 assert_http(404, board_url + "/headlines/1/star", "PATCH", {"starred": True})
