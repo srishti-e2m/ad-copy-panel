@@ -5,6 +5,8 @@
   "outputDirectory": "dist",
   "rewrites": [
     {"source": "/workspace", "destination": "/index.html"},
+    {"source": "/clients", "destination": "/index.html"},
+    {"source": "/client-review", "destination": "/index.html"},
     {"source": "/account", "destination": "/index.html"},
     {"source": "/sign-in", "destination": "/index.html"},
     {"source": "/how-it-works", "destination": "/index.html"}

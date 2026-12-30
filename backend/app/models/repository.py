@@ -11,14 +11,14 @@ async def connect():
     return await psycopg.AsyncConnection.connect(dsn, row_factory=dict_row, connect_timeout=5)
 
 
-async def save(conn, brief, board, mode, seed_key=None, owner_id=None):
+async def save(conn, brief, board, mode, seed_key=None, owner_id=None, client_id=None):
     identifier = uuid4()
     rows, picks, descriptions, rejected = board
     await conn.execute(
-        """INSERT INTO briefs (id, seed_key, product, audience, rules, mode, descriptions, rejected, owner_id)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        """INSERT INTO briefs (id, seed_key, product, audience, rules, mode, descriptions, rejected, owner_id, client_id)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (identifier, seed_key, brief.product, brief.audience, brief.rules, mode,
-         Jsonb(descriptions), Jsonb(rejected), owner_id),
+         Jsonb(descriptions), Jsonb(rejected), owner_id, client_id),
     )
     async with conn.cursor() as cursor:
         await cursor.executemany(
@@ -38,8 +38,12 @@ async def save(conn, brief, board, mode, seed_key=None, owner_id=None):
     return identifier
 
 
-async def load(conn, identifier, owner_id=None):
-    record = await (await conn.execute("SELECT * FROM briefs WHERE id=%s AND (owner_id IS NULL OR owner_id=%s)", (identifier, owner_id))).fetchone()
+async def load(conn, identifier, owner_id=None, client_id=None, include_feedback=True):
+    record = await (await conn.execute(
+        """SELECT * FROM briefs WHERE id=%s AND (owner_id IS NULL OR owner_id=%s)
+           AND (%s::uuid IS NULL OR client_id=%s)""",
+        (identifier, owner_id, client_id, client_id),
+    )).fetchone()
     if record is None:
         return None
     rows = await (await conn.execute(
@@ -57,5 +61,14 @@ async def load(conn, identifier, owner_id=None):
         "SELECT headline_id AS id,rank,reason FROM shortlists WHERE brief_id=%s ORDER BY rank",
         (identifier,),
     )).fetchall()
+    if include_feedback and record["client_id"] is not None:
+        feedback = await (await conn.execute(
+            "SELECT headline_id,verdict,note FROM headline_feedback WHERE brief_id=%s", (identifier,),
+        )).fetchall()
+        by_headline = {item["headline_id"]: {"verdict": item["verdict"], "note": item["note"]} for item in feedback}
+        for row in rows:
+            row["feedback"] = by_headline.get(row["id"])
+    elif not include_feedback:
+        record.pop("client_id")
     record.pop("owner_id")
     return {**record, "headlines": rows, "shortlist": picks}

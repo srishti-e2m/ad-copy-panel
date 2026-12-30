@@ -1,3 +1,5 @@
+import { Clients } from "./clients";
+import { defaults, filterRows, ReviewFilters } from "./review-filters";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -119,11 +121,50 @@ function StarButton({ boardId, row, onChange, onError }) {
     aria-label={`Star ${row.text}`} disabled={pending} onClick={toggle}>{row.starred ? "★" : "☆"}</button>;
 }
 
-function Board({ board, onStar }) {
-  const [starredOnly, setStarredOnly] = useState(false);
+function Feedback({ boardId, row, update }) {
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+  async function save(event) {
+    event.preventDefault();
+    const body = Object.fromEntries(new FormData(event.currentTarget));
+    setPending(true);
+    try {
+      const feedback = await json(`/api/briefs/${boardId}/headlines/${row.id}/feedback`, { method: "PUT", body });
+      update(row.id, { feedback });
+      setMessage("Feedback saved.");
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setPending(false);
+    }
+  }
+  return <details className="feedback">
+    <summary>{row.feedback ? `Feedback · ${row.feedback.verdict}` : "Add feedback"}</summary>
+    <form onSubmit={save} onChange={() => setMessage("")}>
+      <label>Direction<select name="verdict" defaultValue={row.feedback?.verdict ?? "keep"}>
+        <option value="keep">Keep</option><option value="revise">Revise</option><option value="avoid">Avoid</option>
+      </select></label>
+      <label>Note for writer<textarea name="note" maxLength={240} defaultValue={row.feedback?.note} /></label>
+      <button className="secondary" disabled={pending}>Save feedback</button>
+      <span role="status">{message}</span>
+    </form>
+  </details>;
+}
+
+function Board({ board, readOnly = false, onStarCount }) {
+  const [headlines, setHeadlines] = useState(board.headlines);
+  const [filters, setFilters] = useState(defaults);
   const [error, setError] = useState("");
-  const starred = board.headlines.filter(row => row.starred);
-  const rows = starredOnly ? starred : board.headlines;
+  const ranks = new Map(board.shortlist.map(pick => [pick.id, pick.rank]));
+  const rows = filterRows(headlines, filters, ranks);
+  const canReview = Boolean(board.client_id && !readOnly && sessionToken());
+  function update(id, values) {
+    setHeadlines(current => current.map(row => row.id === id ? { ...row, ...values } : row));
+  }
+  function onStar(boardId, id, starred) {
+    update(id, { starred });
+    onStarCount?.(boardId, starred ? 1 : -1);
+  }
   const byId = new Map(board.headlines.map(row => [row.id, row]));
   const reviewType = board.mode === "ai" ? "AI agent reviews" : board.seed_key ? "Sample reviews" :
     "Template reviews · Check custom brand rules manually";
@@ -134,6 +175,9 @@ function Board({ board, onStar }) {
         <div><p className="eyebrow">MODERATOR’S PICKS</p><h2>Final shortlist</h2></div>
         <span className="pill">Top 5</span>
       </div>
+      <p className="rank-info">{board.mode === "ai"
+        ? "Only brand-approved headlines qualify. The moderator weighs customer relevance, brand fit and variety across the five picks. The average gives each critic equal weight and is only a sorting option."
+        : "Template ranking favours a new angle first, then the sum of both scores, then earlier drafts. Check custom rules manually."}</p>
       <ol id="picks">{board.shortlist.map(pick => <li key={pick.id}>
         <span className="rank">{pick.rank}</span>
         <div><strong>{byId.get(pick.id).text}</strong><p>{pick.reason}</p></div>
@@ -142,22 +186,22 @@ function Board({ board, onStar }) {
     <section className="surface review">
       <div className="review-heading">
         <div><h2>Headline board</h2><p>{board.headlines.length} validated headlines · {reviewType}</p></div>
-        <div className="tabs" role="group" aria-label="Filter headlines">
-          <button type="button" aria-pressed={!starredOnly} onClick={() => setStarredOnly(false)}>All headlines</button>
-          <button type="button" aria-pressed={starredOnly} onClick={() => setStarredOnly(true)}>Starred {starred.length}</button>
-        </div>
       </div>
+      {canReview && <p className="fineprint">Star ideas or review any draft. The next AI writer receives up to eight examples for this client, prioritising explicit feedback over stars. Notes go to Gemini and stay hidden from the client link.</p>}
+      <ReviewFilters filters={filters} onChange={setFilters} rows={headlines} shown={rows.length} canReview={canReview} />
       <Status message={error} kind="error" />
-      <div className="table-wrap enter" key={String(starredOnly)}><table>
+      <div className="table-wrap enter"><table>
         <thead><tr><th scope="col">Copywriter</th><th scope="col">Customer persona</th><th scope="col">Brand manager</th>
           <th scope="col"><span className="sr-only">Favourite</span></th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.id}>
-          <td><strong>{row.text}</strong><small>{row.count} / 30 characters</small></td>
+          <td><strong>{row.text}</strong><small>{row.count} / 30 characters</small>
+            <small>{ranks.has(row.id) && `Pick #${ranks.get(row.id)} · `}Avg {((row.customer.score + row.brand.score) / 2).toFixed(1)}/10</small>
+            {canReview && <Feedback boardId={board.id} row={row} update={update} />}</td>
           <Score review={row.customer} /><Score brand review={row.brand} />
-          <td><StarButton boardId={board.id} row={row} onChange={onStar} onError={setError} /></td>
+          <td>{readOnly ? (row.starred ? "★" : "") : <StarButton boardId={board.id} row={row} onChange={onStar} onError={setError} />}</td>
         </tr>)}</tbody>
       </table></div>
-      {starredOnly && !rows.length && <p className="empty-filter">Star a headline to find it here.</p>}
+      {!rows.length && <p className="empty-filter">No matches. Try resetting the filters.</p>}
     </section>
     <details className="surface disclosure">
       <summary>Rejected drafts <span>({board.rejected.length})</span></summary>
@@ -170,11 +214,13 @@ function Board({ board, onStar }) {
       <ul>{board.descriptions.map(item => <li key={item.text}>{item.text} · {item.count}/90</li>)}</ul>
       <p className="fineprint">Review descriptions against your brand rules before using them in an ad.</p>
     </details>
-    <ExportForm boardId={board.id} />
+    {!readOnly && <ExportForm boardId={board.id} />}
   </>;
 }
 
 function Workspace() {
+  const [client, setClient] = useState(null);
+  const [fallback, setFallback] = useState(false);
   const [mode, setMode] = useState("");
   const [examples, setExamples] = useState([]);
   const [selected, setSelected] = useState("");
@@ -199,7 +245,13 @@ function Workspace() {
           setRunStatus({ message: error.message, kind: "error" });
         }
       }
-      if (!initial && samples.length) initial = await json(`/api/briefs/${samples[0].id}`);
+      const requested = new URLSearchParams(location.search).get("client");
+      const clientId = requested || initial?.client_id;
+      if (clientId) {
+        if (initial && initial.client_id !== clientId) throw new Error("Board belongs to a different workspace.");
+        setClient(await json(`/api/clients/${encodeURIComponent(clientId)}`));
+      }
+      if (!clientId && !initial && samples.length) initial = await json(`/api/briefs/${samples[0].id}`);
       if (initial) {
         setBoard(initial);
         setBrief(Object.fromEntries(fields.map(([field]) => [field, initial[field]])));
@@ -219,7 +271,7 @@ function Workspace() {
 
   useEffect(() => { void connect(); }, []);
 
-  async function run(event) {
+  async function run(event, demo = false) {
     event.preventDefault();
     if (running) return;
     const body = Object.fromEntries(fields.map(([field]) => [field, brief[field].trim()]));
@@ -227,18 +279,24 @@ function Workspace() {
       setRunStatus({ message: "Fill in all three brief fields.", kind: "error" });
       return;
     }
+    setFallback(false);
     setRunning(true);
-    setRunStatus({ message: mode === "ai" ? "Writing, scoring and selecting headlines…" : "Running the demo panel…" });
+    setRunStatus({ message: !demo && mode === "ai" ? "Writing, scoring and selecting headlines…" : "Running the demo panel…" });
     try {
-      const result = await json("/api/briefs", { method: "POST", body });
+      const params = new URLSearchParams();
+      if (client) params.set("client_id", client.id);
+      if (demo) params.set("run_mode", "demo");
+      const result = await json("/api/briefs?" + params, { method: "POST", body });
       const url = new URL(location.href);
       url.pathname = "/workspace";
       url.searchParams.set("brief", result.id);
+      if (client) url.searchParams.set("client", client.id);
       url.hash = "";
       history.replaceState(null, "", url);
       setBoard(result);
-      setRunStatus({ message: "Board ready. 15 headlines reviewed and 5 shortlisted.", kind: "success" });
+      setRunStatus({ message: result.mode === "ai" ? "AI board ready. 15 reviewed and 5 shortlisted." : "Template board ready. Check brand rules manually.", kind: "success" });
     } catch (error) {
+      setFallback(!demo && mode === "ai" && [502, 504].includes(error.status));
       setRunStatus({ message: error.message, kind: "error" });
     } finally {
       setRunning(false);
@@ -250,13 +308,6 @@ function Workspace() {
     const sample = examples.find(item => item.id === id);
     setSelected(id);
     setBrief(sample ? Object.fromEntries(fields.map(([field]) => [field, sample[field]])) : emptyBrief);
-  }
-
-  function updateStar(boardId, headlineId, starred) {
-    setBoard(current => current.id === boardId ? {
-      ...current,
-      headlines: current.headlines.map(row => row.id === headlineId ? { ...row, starred } : row),
-    } : current);
   }
 
   return <main className="shell enter" id="main-content">
@@ -272,7 +323,7 @@ function Workspace() {
       <div className="workspace">
         <aside className="sidebar">
           <section className="surface form-panel" id="brief">
-            <div className="section-heading"><h2>Campaign brief</h2><p>Give the panel a product, a buyer and rules to work with.</p></div>
+            <div className="section-heading"><h2>Campaign brief</h2><p>{client ? <a href={`/clients?client=${client.id}`}>Saving to {client.name} ↗</a> : <a href="/clients">Start from Clients to save feedback ↗</a>}</p></div>
             <label htmlFor="examples">Fictional client</label>
             <select id="examples" value={selected} disabled={running} onChange={chooseExample}>
               <option value="">Custom brief</option>
@@ -288,11 +339,12 @@ function Workspace() {
               <button className="primary" type="submit" disabled={!mode || running}><span aria-hidden="true">✦</span> Run panel</button>
             </form>
             {runStatus && <Status {...runStatus} />}
+            {fallback && <button className="secondary" onClick={event => run(event, true)}>Use templates · no extra Gemini tokens</button>}
           </section>
           <details className="surface disclosure tools-drawer" open><summary>Headline tools</summary><CharacterCheck /></details>
         </aside>
         <section id="board" className="board" aria-label="Headline board">
-          {board ? <Board key={board.id} board={board} onStar={updateStar} /> :
+          {board ? <Board key={board.id} board={board} /> :
             <div className="surface empty" role="status">
               <h2>Headline board</h2><p>Run the panel to see headlines, critiques and the moderator’s top five.</p>
             </div>}
@@ -305,7 +357,10 @@ function App() {
   const path = location.pathname.replace(/\/$/, "") || "/";
   const fromBoardLink = path === "/" && new URLSearchParams(location.search).has("brief");
   const route = fromBoardLink ? "/workspace" : path;
+  const clients = <Clients renderBoard={(board, readOnly, onStarCount) =>
+    <Board key={board.id} board={board} readOnly={readOnly} onStarCount={onStarCount} />} />;
   const page = {
+    "/clients": clients, "/client-review": clients,
     "/": <Home />, "/workspace": <Workspace />, "/how-it-works": <Guide />,
     "/sign-in": <AuthPage />, "/account": <Account />,
   }[route] ?? <main className="shell inner-page" id="main-content">

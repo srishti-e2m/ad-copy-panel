@@ -9,6 +9,7 @@ Ad Copy Panel turns a campaign brief into 15 validated Google Ads headlines, two
 ## Contents
 
 - [Mentor demo](#mentor-demo)
+- [Client review and ranking](#client-review-and-ranking)
 - [Architecture](#architecture)
 - [Stretch goals](#stretch-goals)
 - [Run locally](#run-locally)
@@ -26,6 +27,17 @@ Ad Copy Panel turns a campaign brief into 15 validated Google Ads headlines, two
 5. Open **Ad descriptions** or **Export shortlist CSV** to show the stretch goals.
 
 The workspace indicates the active mode. **AI panel** runs the Gemini workflow when you submit a brief. **Demo mode** runs deterministic examples and template reviews without a model key. The starter board shows sample reviews until you run a new brief.
+
+## Client review and ranking
+
+1. Sign in and open **Clients**. Create a client, then create a brief or attach an unassigned private board from your recent account history. The five fictional examples have separate sample pages.
+2. On the headline board, search copy and critic reasons, select **Shortlisted**, **Starred** or **Has feedback**, and combine brand status with a minimum customer score. Reset clears all filters. Sorting and filtering leave the saved shortlist and CSV unchanged.
+3. Open **Add feedback** under any client headline. Choose **Keep**, **Revise** or **Avoid** and optionally add up to 240 characters. The next AI run for that client sends up to eight examples to Gemini’s writer. Explicit feedback comes first, newest first, then starred ideas from recent boards. The writer gets guidance from those examples and Python excludes exact case-insensitive matches to selected Avoid entries. Keep sensitive information out of notes.
+4. Choose **Create review link** to share all current and future boards for that client. Anyone with the link can see the briefs, copy, reviews, stars and picks. Owner notes and editing controls stay private. **Revoke link** blocks future requests. It cannot recall copies already viewed.
+
+**Ranking.** Gemini’s moderator considers only brand-compliant headlines, weighing relevance, brand fit and variety. Each pick has its own reason. Average score is (customer + brand) / 2 and is available as a separate sort. Template boards prioritise a new angle, then higher combined scores, then earlier draft order.
+
+**Fallback.** A truncated model response or failed AI run returns an error without saving a partial board. For a panel error or timeout, choose **Use templates** to create a labelled demo board without another Gemini call. Templates ignore feedback and need manual brand review. Earlier AI requests may already have consumed tokens.
 
 ## Architecture
 
@@ -90,10 +102,12 @@ For live agents locally, copy `.env.example` to `.env`, add a Gemini key, and re
 | `headlines` | Headline text, checked count, and favourite state |
 | `scores` | Customer and brand scores and reasons, plus the brand compliance flag |
 | `shortlists` | Moderator rank and reason for each selection |
+| `clients` | Owner, client name and optional revocable sharing key. A brief can belong to one client under the same owner |
+| `headline_feedback` | One editable verdict and note per client headline |
 | `accounts`, `account_sessions`, `auth_attempts` | Password hashes, expiring session digests, and authentication attempt limits |
 | `schema_migrations` | Applied migration filenames |
 
-Each headline is identified by `(brief_id, id)`. Critic reviews and shortlist selections reference that same key. See the [initial schema](backend/migrations/001_initial.sql) and [accounts migration](backend/migrations/002_accounts.sql).
+Each headline is identified by `(brief_id, id)`. Critic reviews and shortlist selections reference that same key. See the [initial schema](backend/migrations/001_initial.sql) and [accounts migration](backend/migrations/002_accounts.sql), plus the [client review migration](backend/migrations/003_client_review.sql).
 
 ## Repository layout
 

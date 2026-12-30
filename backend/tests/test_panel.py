@@ -1,8 +1,10 @@
+import json
+import httpx
 import unittest
 from unittest.mock import patch
 
 from backend.app.services import panel
-from backend.app.prompts import v1 as prompts
+from backend.app.prompts import v2 as prompts
 from backend.app.models.schemas import Brief, Review, check_copy
 from seed.briefs import SEEDS
 
@@ -40,15 +42,18 @@ class ValidationTests(unittest.TestCase):
 class AgentFlowTests(unittest.IsolatedAsyncioTestCase):
     async def test_retries_writer_filters_drafts_and_passes_only_eligible_options(self):
         calls = []
+        feedback = [{"text": "Skip this", "verdict": "avoid", "note": ""}] * 9
         brief = Brief(product="Clinic Calendar", audience="Dentist in Pune", rules="No discounts")
 
         async def mock_agent(client, prompt, data, temperature):
             calls.append((prompt, temperature))
             if prompt == prompts.WRITER:
+                self.assertEqual(data["client_feedback"], feedback[:8])
                 if data["accepted_headlines"]:
                     return {"headlines": [f"Clinic draft {i}" for i in range(1, 16)], "descriptions": []}
-                return {"headlines": ["Clinic draft 1", "clinic draft 1", "X" * 31],
+                return {"headlines": ["SKIP THIS", "Clinic draft 1", "clinic draft 1", "X" * 31],
                         "descriptions": ["Review your appointments.", "Plan the week."]}
+            self.assertNotIn("client_feedback", data)
             if prompt == prompts.CUSTOMER:
                 return {"reviews": [{"id": row["id"], "score": 7, "reason": "It fits my routine."}
                                     for row in data["headlines"]]}
@@ -59,10 +64,28 @@ class AgentFlowTests(unittest.IsolatedAsyncioTestCase):
             return {"picks": [{"id": i, "reason": "Clear search intent and brand fit."} for i in range(2, 7)]}
 
         with patch.dict("os.environ", GEMINI_API_KEY="test"), patch.object(panel, "ask", mock_agent):
-            rows, picks, descriptions, rejected = await panel.run_ai(brief)
+            rows, picks, descriptions, rejected = await panel.run_ai(brief, feedback)
+        self.assertNotIn("SKIP THIS", [item["text"] for item in rows])
         self.assertEqual([item["id"] for item in picks], [2, 3, 4, 5, 6])
         self.assertEqual(len(rows), 15)
         self.assertEqual(len(descriptions), 2)
         self.assertEqual(rejected[0]["count"], 31)
         self.assertEqual(sum(prompt == prompts.WRITER for prompt, _ in calls), 2)
         self.assertGreater(dict(calls)[prompts.WRITER], dict(calls)[prompts.CUSTOMER])
+
+    async def test_truncated_response_is_never_parsed_as_a_board(self):
+        def respond(request):
+            config = json.loads(request.content)["generationConfig"]
+            self.assertEqual(config["maxOutputTokens"], 4096)
+            return httpx.Response(200, json={"candidates": [{"finishReason": "MAX_TOKENS"}]})
+
+        async with httpx.AsyncClient(base_url="https://example.com", transport=httpx.MockTransport(respond)) as client:
+            with self.assertRaisesRegex(panel.PanelError, "copywriter reached its output token limit"):
+                await panel.ask(client, prompts.WRITER, {}, 0.85)
+
+    async def test_explicit_demo_skips_gemini(self):
+        brief = Brief(product="Lamp", audience="Students", rules="No sales")
+        with patch.dict("os.environ", GEMINI_API_KEY="test"), patch.object(panel, "run_ai") as ai:
+            result = await panel.run(brief, run_mode="demo")
+            self.assertEqual(len(result[0]), 15)
+            ai.assert_not_called()

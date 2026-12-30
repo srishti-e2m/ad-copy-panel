@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from seed.loader import load_examples
 from .api.routes import router
 from .api.auth import router as auth_router
+from .api.clients import router as client_router
 from .models.repository import connect
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
@@ -32,8 +33,9 @@ app = FastAPI(title="Ad Copy Panel", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in os.getenv("CORS_ORIGINS", "").split(",") if origin.strip()],
-    allow_methods=["GET", "POST", "PATCH"],
+    allow_methods=["GET", "POST", "PATCH", "PUT"],
     allow_headers=["Content-Type", "Authorization"],
 )
 app.include_router(router)
 app.include_router(auth_router)
+app.include_router(client_router)
