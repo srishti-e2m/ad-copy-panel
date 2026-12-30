@@ -1,5 +1,8 @@
+import { ArrowLeft, ArrowUpRight, ChevronRight, Link2, Plus, UserRound } from "lucide-react";
+import { Board } from "./board";
+import { CopyButton, Modal, ProjectMark, dateTime } from "./controls";
 import { useEffect, useState } from "react";
-import { json, sessionToken } from "./api";
+import { json, sessionToken, setSession } from "./api";
 
 const query = new URLSearchParams(location.search);
 const clientId = location.pathname.startsWith("/client-review") ? null : query.get("client");
@@ -10,19 +13,10 @@ function Status({ children, error }) {
   return children ? <p className={error ? "error" : "status"} role={error ? "alert" : "status"}>{children}</p> : null;
 }
 
-function BoardList({ boards, selected, select }) {
-  return boards.length ? <ul className="saved-boards client-board-list">
-    {boards.map(board => <li key={board.id}>
-      <button type="button" aria-pressed={selected === board.id} onClick={() => select(board.id)}>
-        <strong>{board.product}</strong><small>{board.created_at && new Date(board.created_at).toLocaleString()}
-          {board.mode && ` · ${board.mode === "ai" ? "AI reviews" : "Template reviews"}`}
-          {board.saved_count !== undefined && ` · ${board.saved_count} starred`}</small>
-      </button>
-    </li>)}
-  </ul> : <p className="fineprint">No campaign boards yet.</p>;
-}
+const exampleName = sample => sample.seed_key === "chairside" ? "Ananya Rao" : sample.name;
 
-export function Clients({ renderBoard }) {
+export function Clients() {
+  const [modal, setModal] = useState("");
   const [unassigned, setUnassigned] = useState([]);
   const [samples, setSamples] = useState([]);
   const [clients, setClients] = useState([]);
@@ -45,6 +39,7 @@ export function Clients({ renderBoard }) {
   useEffect(() => {
     async function initialize() {
       try {
+        if (location.pathname.startsWith("/client-review") && !shareKey) throw new Error("This review link is incomplete.");
         if (shareKey) {
           const data = await json("/api/shared-client", { method: "POST", body: { key: shareKey } });
           setInfo(data);
@@ -52,7 +47,8 @@ export function Clients({ renderBoard }) {
         } else if (clientId) {
           const data = await json(`/api/clients/${encodeURIComponent(clientId)}`);
           setInfo(data);
-          if (data.boards[0]) setBoard(await fetchBoard(data.boards[0].id));
+          const selected = data.boards.find(b => b.id === query.get("brief")) ?? data.boards[0];
+          if (selected) setBoard(await fetchBoard(selected.id));
           setUnassigned((await json("/api/auth/boards")).filter(item => !item.client_id));
         } else {
           const available = await json("/api/examples");
@@ -60,14 +56,17 @@ export function Clients({ renderBoard }) {
           if (exampleId) {
             const sample = available.find(item => item.id === exampleId);
             if (!sample) throw new Error("Example client not found.");
-            setInfo({ name: sample.name, boards: [sample] });
+            setInfo({ name: exampleName(sample), boards: [sample] });
             setBoard(await fetchBoard(sample.id));
           } else if (sessionToken()) {
             setClients(await json("/api/clients"));
           }
         }
       } catch (problem) {
-        setError(problem.message);
+        if (!shareKey && problem.status === 401) {
+          setSession(null);
+          location.replace("/sign-in");
+        } else setError(problem.message);
       } finally {
         setBusy(false);
       }
@@ -80,6 +79,7 @@ export function Clients({ renderBoard }) {
     setError("");
     try {
       setBoard(await fetchBoard(id));
+      if (clientId) history.replaceState(null, "", "/clients?client=" + clientId + "&brief=" + id);
     } catch (problem) {
       setError(problem.message);
     } finally {
@@ -131,69 +131,78 @@ export function Clients({ renderBoard }) {
   }
 
   const link = info?.share_key ? new URL(`/client-review#share=${info.share_key}`, location.origin).href : "";
-  const newBrief = clientId ? `/workspace?client=${clientId}${board ? `&brief=${board.id}` : ""}` : "";
-  return <main className="shell inner-page enter client-page" id="main-content">
-    <p className="eyebrow">{shareKey ? "CLIENT REVIEW" : "CLIENTS"}</p>
-    <h1>{detail ? info?.name ?? "Client workspace" : "Client workspaces"}</h1>
-    <Status error>{error}</Status>
-    {busy && <Status>Loading client boards…</Status>}
+  const signed = Boolean(sessionToken());
+  const ananya = samples.find(sample => sample.seed_key === "chairside");
+  const demo = ananya && !clients.some(c => c.name.toLowerCase() === "ananya rao");
+  const closeModal = () => {setModal("");setNotice("");setError("");};
+  return <main className="studio client-page enter" id="main-content">
+    {!modal && <Status error>{error}</Status>}
+    {busy && !info && <Status>Loading clients…</Status>}
     {!detail && <>
-      <section className="surface account-content">
-        <h2>Your clients</h2>
-        {sessionToken() ? <>
-          <form className="new-client" onSubmit={create}>
-            <label htmlFor="client-name">Client name</label>
-            <div><input id="client-name" required maxLength={80} value={name} onChange={event => setName(event.target.value)} />
-              <button className="secondary" type="submit" disabled={writeBusy}>Create client</button></div>
-          </form>
-          <ul className="saved-boards">{clients.map(client => <li key={client.id}>
-            <a href={`/clients?client=${client.id}`}><strong>{client.name}</strong><small>{client.board_count} boards ↗</small></a>
-          </li>)}</ul>
-        </> : <p>Sign in to create a private workspace and save feedback. <a href="/sign-in">Sign in</a></p>}
-      </section>
-      <section className="surface account-content"><h2>Fictional examples</h2>
-        <ul className="saved-boards">{samples.map(sample => <li key={sample.id}>
-          <a href={`/clients?example=${sample.id}`}><strong>{sample.name}</strong><small>Example board ↗</small></a>
-        </li>)}</ul>
-      </section>
+      <header className="page-heading">
+        <div><h1>Clients</h1><p>Open a client to review campaigns, reuse a brief or share a shortlist.</p></div>
+        {signed ? <button className="solid-btn" onClick={() => setModal("New client")}><Plus /> New client</button>
+          : <a href="/sign-in" className="solid-btn">Sign in to add clients</a>}
+      </header>
+      <div className="client-cards">
+        {clients.map(item => <a key={item.id} className="paper client-card" href={"/clients?client=" + item.id}>
+          <span className="monogram">{item.name.split(/\s+/).slice(0,2).map(word => word[0]).join("").toUpperCase()}</span>
+          <div><strong>{item.name}</strong><small>{item.board_count} {Number(item.board_count) === 1 ? "campaign" : "campaigns"}</small></div><ChevronRight />
+        </a>)}
+        {demo && <a className="paper client-card example-card" href={"/clients?example=" + ananya.id}>
+          <span className="monogram">AR</span><div><strong>Ananya Rao</strong><small>Demo client · Dentist in Pune</small></div><ChevronRight />
+        </a>}
+      </div>
+      <details className="example-list paper" open={!signed || query.has("examples")}>
+        <summary>Explore example campaigns</summary>
+        {samples.map(sample => <a key={sample.id} href={"/clients?example=" + sample.id}>
+          <ProjectMark name={sample.name} />{sample.name}<ArrowUpRight /></a>)}
+      </details>
     </>}
-    {detail && info && <div className="workspace client-workspace">
-      <aside className="sidebar">
-        <section className="surface form-panel"><h2>Campaign boards</h2>
-          {clientId && <a className="action action-dark" href={newBrief}>{board ? "Use brief in workspace" : "Create first brief"} ↗</a>}
-          {unassigned.length > 0 && <form onSubmit={attach}>
-            <label>Existing private board<select name="board" required defaultValue="">
-              <option value="">Choose an unassigned board</option>
-              {unassigned.map(item => <option key={item.id} value={item.id}>{item.product} · {new Date(item.created_at).toLocaleString()}</option>)}
-            </select></label>
-            {link && <p className="fineprint">Adding this board makes it visible to anyone with the client link.</p>}
-            <button className="secondary" disabled={writeBusy}>Add to this client</button>
-          </form>}
-          <fieldset className="client-history" disabled={busy}>
-            <legend className="sr-only">Select a board</legend>
-            <BoardList boards={info.boards} selected={board?.id} select={selectBoard} />
-          </fieldset>
-        </section>
-        {board && <section className="surface form-panel brief-summary">
-          <h2>Campaign brief</h2><dl><dt>Product</dt><dd>{board.product}</dd><dt>Audience</dt><dd>{board.audience}</dd>
-            <dt>Brand rules</dt><dd>{board.rules}</dd></dl>
-        </section>}
-        {clientId && <section className="surface form-panel"><h2>Client review link</h2>
-          <p className="fineprint">Anyone with this link can view all current and future boards for this client. Feedback notes and editing stay private.</p>
-          {link ? <>
-            <label htmlFor="review-link">Read-only link</label><input id="review-link" readOnly value={link} onFocus={event => event.target.select()} />
-            <div className="check-actions">
-              <button className="secondary" type="button" disabled={writeBusy}
-                onClick={() => navigator.clipboard.writeText(link).then(() => setNotice("Link copied.")).catch(() => setNotice("Select the link and copy it manually."))}>Copy link</button>
-              <button className="text-button" type="button" disabled={writeBusy} onClick={() => share(false)}>Revoke link</button>
-            </div>
-          </> : <button className="secondary share-action" type="button" disabled={writeBusy} onClick={() => share(true)}>Create review link</button>}
-          <Status>{notice}</Status>
-        </section>}
-      </aside>
-      <section className="board" aria-label="Client board">{board && renderBoard(board, !clientId || Boolean(shareKey), (id, delta) =>
-          setInfo(current => ({ ...current, boards: current.boards.map(item =>
-            item.id === id ? { ...item, saved_count: item.saved_count + delta } : item) })))}</section>
-    </div>}
+    {detail && info && <>
+      <div className="split client-context">
+        {shareKey ? <strong>{info.name}</strong> : <a className="back-link" href="/clients"><ArrowLeft /> Clients</a>}
+        <div className="inline-tools">
+          {info.boards.length > 1 && <select disabled={busy} aria-label="Switch campaign" value={board?.id || ""} onChange={e => selectBoard(e.target.value)}>
+            {info.boards.map(b => <option key={b.id} value={b.id}>{b.product} · {dateTime(b.created_at)}</option>)}
+          </select>}
+          {clientId && <>
+            {unassigned.length > 0 && <button className="quiet-btn" onClick={() => setModal("Add existing campaign")}>Add existing</button>}
+            <a className="quiet-btn" href={"/workspace?client=" + clientId}><Plus /> New campaign</a>
+          </>}
+          {exampleId && !shareKey && <a className="quiet-btn" href={"/workspace?edit=1&brief=" + exampleId}>Use this brief <ArrowUpRight /></a>}
+        </div>
+      </div>
+      {board ? <Board key={board.id} board={board} client={info.name} readOnly={!clientId}
+        actions={clientId && <button className="soft-btn" onClick={() => setModal("Share client workspace")}><Link2 /> Share</button>} />
+        : !busy && <section className="paper blank"><UserRound /><h2>{info.name}</h2><p>No campaigns yet.</p>
+          {clientId && <a href={"/workspace?client=" + clientId} className="solid-btn">Create first brief <Plus /></a>}</section>}
+    </>}
+    {modal && <Modal title={modal} onClose={closeModal}>
+      {modal === "New client" ? <form onSubmit={create}>
+        <label htmlFor="client-name">Client name</label>
+        <input id="client-name" required maxLength={80} value={name} onChange={e => setName(e.target.value)} />
+        <button className="solid-btn full-width" type="submit" disabled={writeBusy || !name.trim()}>Create client</button>
+      </form> : modal === "Add existing campaign" ? <form onSubmit={attach}>
+        <label>Personal campaign<select name="board" required defaultValue="">
+          <option value="">Choose a campaign</option>
+          {unassigned.map(item => <option key={item.id} value={item.id}>{item.product} · {dateTime(item.created_at)}</option>)}
+        </select></label>
+        {link && <p className="hint">This campaign will be visible on the active client link.</p>}
+        <button className="solid-btn full-width" disabled={writeBusy}>Add to {info.name}</button>
+      </form> : <>
+        <p>Anyone with this link can view and copy all current and future campaigns for <b>{info.name}</b>. Feedback notes stay private.</p>
+        {link ? <>
+          <label htmlFor="review-link">Read-only link</label>
+          <input id="review-link" readOnly value={link} onFocus={e => e.target.select()} />
+          <div className="run-actions">
+            <CopyButton className="solid-btn" text={link} label="Copy link" />
+            <button className="quiet-btn" disabled={writeBusy} onClick={() => share(false)}>Revoke link</button>
+          </div>
+        </> : <button className="solid-btn full-width" disabled={writeBusy} onClick={() => share(true)}>Create review link</button>}
+        <Status>{notice}</Status>
+      </>}
+      <Status error>{error}</Status>
+    </Modal>}
   </main>;
 }

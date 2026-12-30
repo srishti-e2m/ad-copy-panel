@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build"
+    "build": "vite build",
+    "test:browser": "node tests/workflow.mjs"
   },
   "dependencies": {
+    "lucide-react": "^1.97.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "playwright-core": "^1.66.1",
     "vite": "^7.3.8"
   }
 }

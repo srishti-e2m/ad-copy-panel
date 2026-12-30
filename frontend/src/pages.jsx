@@ -1,3 +1,4 @@
+import { CircleUserRound, LogOut, ChevronDown, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { json, request, sessionToken, setSession } from "./api";
 
@@ -14,8 +15,8 @@ const perspectives = [
 
 const steps = [
   ["01", "Write the brief", "Give the panel a product, a specific buyer, and your brand rules. Start with a fictional client or write your own."],
-  ["02", "Review the drafts", "The copywriter proposes ideas. Code checks the 30-character limit, then both critics score the valid headlines."],
-  ["03", "Pick what to use", "Read the moderator’s shortlist, star your favourites, and download copy for Google Ads Editor."],
+  ["02", "Review the drafts", "Each headline has a matching description. Code checks the 30 and 90 character limits before both critics review the ads."],
+  ["03", "Pick what to use", "Select a headline to see its description and reviews. Copy the ad, star favourites or export the shortlist for Google Ads Editor."],
 ];
 
 export function SiteHeader({ path }) {
@@ -25,6 +26,35 @@ export function SiteHeader({ path }) {
     document.documentElement.dataset.reducedMotion = String(reduced);
     localStorage.setItem("panel.reducedMotion", String(reduced));
   }, [reduced]);
+  const [error, setError] = useState("");
+  async function logout() {
+    try {
+      await request("/api/auth/logout", { method: "POST" });
+      setSession(null);
+      location.assign("/");
+    } catch (problem) { setError(problem.message); }
+  }
+  if (path === "/client-review") return <header className="topbar"><div className="studio top-inner">
+    <span className="wordmark"><span>✦</span> Ad Copy Panel</span><span className="mode">Client review · Read only</span>
+  </div></header>;
+  if (signedIn && path !== "/sign-in") return <header className="topbar"><div className="studio top-inner">
+    <a className="wordmark" href="/account"><span aria-hidden>✦</span> Ad Copy Panel</a>
+    <nav className="top-actions" aria-label="Main navigation">
+      <a href="/account" aria-current={["/account", "/workspace"].includes(path) ? "page" : undefined}>Campaigns</a>
+      <a href="/clients" aria-current={path === "/clients" ? "page" : undefined}>Clients</a>
+      <a href="/how-it-works" aria-current={path === "/how-it-works" ? "page" : undefined}>How it works</a>
+    </nav>
+    <details className="profile-menu">
+      <summary><CircleUserRound /> Account <ChevronDown size={14}/></summary>
+      <div className="paper">
+        <a href="/workspace"><Plus /> New campaign</a>
+        <button type="button" role="switch" aria-checked={reduced} onClick={() => setReduced(!reduced)}>
+          <span className="switch-track" /> Reduce motion</button>
+        <button type="button" onClick={logout}><LogOut /> Sign out</button>
+        {error && <p className="error">{error}</p>}
+      </div>
+    </details>
+  </div></header>;
   return <header className="topbar"><div className="shell top-inner">
     <a className="wordmark" href="/"><span aria-hidden="true">✦</span> Ad Copy Panel</a>
     <nav className="top-actions" aria-label="Main navigation">
@@ -104,9 +134,9 @@ export function Guide() {
     </article>)}</div>
     <section className="guide-roles" aria-label="Agent responsibilities">
       {[
-        ["✦", "Copywriter", "Drafts distinct headlines and descriptions from the campaign brief."],
+        ["✦", "Copywriter", "Drafts a distinct headline and description for each idea."],
         ["◉", "Customer persona", "Scores whether each headline speaks to the audience’s search intent."],
-        ["◇", "Brand manager", "Flags rule violations and scores how well the wording fits the brand."],
+        ["◇", "Brand manager", "Checks both lines for rule violations and rates brand fit."],
         ["✓", "Moderator", "Ranks the five highest brand-approved scores, breaks ties and explains each choice."],
       ].map(([mark, title, detail]) => <article key={title}><span>{mark}</span><h3>{title}</h3><p>{detail}</p></article>)}
     </section>
@@ -162,52 +192,5 @@ export function AuthPage() {
         {error && <p className="error" role="alert">{error}</p>}
       </form>
     </section>
-  </main>;
-}
-
-export function Account() {
-  const [email, setEmail] = useState("");
-  const [boards, setBoards] = useState([]);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!sessionToken()) return;
-    Promise.all([json("/api/auth/me"), json("/api/auth/boards")]).then(([profile, recent]) => {
-      setEmail(profile.email);
-      setBoards(recent);
-    }).catch(problem => {
-      if (problem.status === 401) {
-        setSession(null);
-        location.replace("/sign-in");
-      } else setError(problem.message);
-    });
-  }, []);
-  async function logout() {
-    try {
-      await request("/api/auth/logout", { method: "POST" });
-      setSession(null);
-      location.assign("/");
-    } catch (problem) {
-      setError(problem.message);
-    }
-  }
-  return <main className="shell inner-page enter" id="main-content">
-    <p className="eyebrow">ACCOUNT</p><h1>Your campaign boards.</h1>
-    {!sessionToken() ? <div className="surface account-content"><p>Sign in to see the boards you saved.</p>
-      <a className="action action-dark" href="/sign-in">Sign in</a></div> :
-      <section className="surface account-content" aria-labelledby="saved-boards">
-        <div className="account-heading"><div><h2 id="saved-boards">Saved boards</h2>
-          {email && <p>{email}</p>}</div><button className="secondary" type="button" onClick={logout}>Sign out</button></div>
-        {error && <p className="error" role="alert">{error}</p>}
-        {!email && !error && <p role="status">Loading your boards…</p>}
-        {email && !boards.length && <p>New boards you create while signed in will appear here.</p>}
-        {boards.length > 0 && <ul className="saved-boards">{boards.map(board => <li key={board.id}>
-          <a href={`/workspace?brief=${board.id}`}><span><strong>{board.product}</strong>
-            <small>{new Date(board.created_at).toLocaleDateString()} · {board.mode === "ai" ? "AI panel" : "Demo panel"}</small></span><span>↗</span>
-          </a></li>)}</ul>}
-        {email && <div className="check-actions">
-          <a className="action action-dark" href="/clients">View clients ↗</a>
-          <a className="action" href="/workspace">Open workspace ↗</a>
-        </div>}
-      </section>}
   </main>;
 }
