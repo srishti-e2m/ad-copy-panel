@@ -79,7 +79,7 @@ async def boards(account: Annotated[dict, Depends(required_account)], response: 
     response.headers["Cache-Control"] = "no-store"
     async with await connect() as conn:
         return await (await conn.execute(
-            """SELECT id,product,mode,created_at FROM briefs WHERE owner_id=%s
+            """SELECT id,product,mode,created_at,client_id FROM briefs WHERE owner_id=%s
                ORDER BY created_at DESC LIMIT 100""",
             (account["id"],),
         )).fetchall()

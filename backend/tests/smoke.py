@@ -34,7 +34,7 @@ def assert_http(expected, path, method="GET", body=None, token=None):
         raise AssertionError(f"Expected {expected} for {path}")
 
 
-for path in ("/", "/workspace", "/how-it-works", "/sign-in", "/account"):
+for path in ("/", "/workspace", "/how-it-works", "/sign-in", "/account", "/clients", "/client-review"):
     assert "Ad Copy Panel" in call(path)
 assert call("/api/health")["status"] == "ok"
 examples = call("/api/examples")
@@ -74,6 +74,28 @@ assert call(private_url, token=token)["id"] == private["id"]
 assert_http(404, private_url)
 assert_http(404, private_url + "/headlines/1/star", "PATCH", {"starred": True})
 assert_http(404, private_url + "/export.csv?" + params)
+client = call("/api/clients", "POST", {"name": "Copper"}, token)
+client_url = "/api/clients/" + client["id"]
+run_url = "/api/briefs?run_mode=demo&client_id=" + client["id"]
+assert_http(401, run_url, "POST", brief)
+result = call(run_url, "POST", brief, token)
+assert result["mode"] == "demo" and result["client_id"] == client["id"]
+board_url = "/api/briefs/" + result["id"]
+feedback_url = board_url + "/headlines/1/feedback"
+note = {"verdict": "revise", "note": "Private reviewer comment"}
+assert_http(401, feedback_url, "PUT", note)
+assert call(feedback_url, "PUT", note, token) == note
+assert call(board_url, token=token)["headlines"][0]["feedback"] == note
+key = call(client_url + "/share", "PATCH", {"enabled": True}, token)["share_key"]
+shared = "/api/shared-client"
+view = call(shared, "POST", {"key": key, "board_id": result["id"]})
+assert "feedback" not in view["board"]["headlines"][0] and "client_id" not in view["board"]
+assert_http(404, shared, "POST", {"key": key, "board_id": private["id"]})
+assert_http(404, board_url + "/headlines/1/star", "PATCH", {"starred": True})
+call(client_url + "/boards/" + private["id"], "PUT", token=token)
+assert len(call(shared, "POST", {"key": key})["boards"]) == 2
+call(client_url + "/share", "PATCH", {"enabled": False}, token)
+assert_http(404, shared, "POST", {"key": key})
 call("/api/auth/logout", "POST", token=token)
 assert_http(401, "/api/auth/me", token=token)
 new_session = call("/api/auth/login", "POST", credentials)

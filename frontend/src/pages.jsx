@@ -30,6 +30,7 @@ export function SiteHeader({ path }) {
     <nav className="top-actions" aria-label="Main navigation">
       <a href="/" aria-current={path === "/" ? "page" : undefined}>Home</a>
       <a href="/workspace" aria-current={path === "/workspace" ? "page" : undefined}>Workspace</a>
+      <a href="/clients" aria-current={path === "/clients" ? "page" : undefined}>Clients</a>
       <a href="/how-it-works" aria-current={path === "/how-it-works" ? "page" : undefined}>How it works</a>
     </nav>
     <div className="header-tools">

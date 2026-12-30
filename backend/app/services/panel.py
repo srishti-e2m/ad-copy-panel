@@ -7,13 +7,19 @@ import re
 import httpx
 from pydantic import ValidationError
 
-from ..prompts import v1 as prompts
+from ..prompts import v2 as prompts
 from ..models.schemas import DESCRIPTION_LIMIT, HEADLINE_LIMIT, BrandReview, Brief, Pick, Review, check_copy
 
 logger = logging.getLogger("uvicorn.error")
 
 TARGET = 15
 SHORTLIST_SIZE = 5
+OUTPUT_LIMITS = {
+    prompts.WRITER: ("copywriter", 4096),
+    prompts.CUSTOMER: ("customer", 6144),
+    prompts.BRAND: ("brand manager", 6144),
+    prompts.MODERATOR: ("moderator", 4096),
+}
 DEMO_OVER_LIMIT = "Plan Better Campaigns With Our Headline Writing Panel"
 
 
@@ -25,7 +31,7 @@ def mode() -> str:
     return "ai" if os.getenv("GEMINI_API_KEY") else "demo"
 
 
-def collect(drafts, accepted, rejected, limit, target):
+def collect(drafts, accepted, rejected, limit, target, excluded=()):
     if not isinstance(drafts, list) or any(not isinstance(item, str) for item in drafts):
         raise PanelError("The writer returned an invalid draft list.")
     for draft in drafts:
@@ -35,7 +41,7 @@ def collect(drafts, accepted, rejected, limit, target):
             if result not in rejected:
                 rejected.append(result)
             continue
-        if len(accepted) < target:
+        if key not in excluded and len(accepted) < target:
             accepted.setdefault(key, result)
 
 
@@ -50,22 +56,31 @@ async def ask(client, prompt, data, temperature):
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     if not re.fullmatch(r"[A-Za-z0-9._-]+", model):
         raise PanelError("Set GEMINI_MODEL to a Gemini model ID.")
+    role, budget = OUTPUT_LIMITS[prompt]
     response = await client.post(
         f"/v1beta/models/{model}:generateContent",
         json={
             "systemInstruction": {"parts": [{"text": prompt}]},
             "contents": [{"role": "user", "parts": [{"text": json.dumps(data, ensure_ascii=False)}]}],
-            "generationConfig": {"temperature": temperature, "responseMimeType": "application/json"},
+            "generationConfig": {
+                "temperature": temperature, "responseMimeType": "application/json", "maxOutputTokens": budget,
+            },
         },
     )
     response.raise_for_status()
-    parts = response.json()["candidates"][0]["content"]["parts"]
+    candidate = response.json()["candidates"][0]
+    if candidate.get("finishReason") == "MAX_TOKENS":
+        logger.warning("Gemini %s hit its %s output token limit", role, budget)
+        raise PanelError(f"The {role} reached its output token limit. Try again or use the template fallback.")
+    parts = candidate["content"]["parts"]
     return json.loads("".join(part.get("text", "") for part in parts if not part.get("thought")))
 
 
-async def run_ai(brief):
+async def run_ai(brief, feedback=()):
     data = brief.model_dump()
     headlines, descriptions, rejected = {}, {}, []
+    recent_feedback = list(feedback[:8])
+    avoid = {item["text"].casefold() for item in recent_feedback if item["verdict"] == "avoid"}
     async with httpx.AsyncClient(
         base_url="https://generativelanguage.googleapis.com",
         headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
@@ -74,9 +89,10 @@ async def run_ai(brief):
         for _ in range(3):
             draft = await ask(client, prompts.WRITER, {
                 **data, "accepted_headlines": list(headlines),
+                "client_feedback": recent_feedback,
                 "accepted_descriptions": list(descriptions),
             }, 0.85)
-            collect(draft["headlines"], headlines, rejected, HEADLINE_LIMIT, TARGET)
+            collect(draft["headlines"], headlines, rejected, HEADLINE_LIMIT, TARGET, avoid)
             collect(draft["descriptions"], descriptions, rejected, DESCRIPTION_LIMIT, 3)
             if len(headlines) == TARGET and len(descriptions) >= 2:
                 break
@@ -172,11 +188,11 @@ def run_demo(brief, seed=None):
     return rows, picks, list(descriptions.values()), rejected
 
 
-async def run(brief: Brief, seed=None):
-    if mode() == "demo":
+async def run(brief: Brief, seed=None, *, feedback=(), run_mode=None):
+    if (run_mode or mode()) == "demo":
         return run_demo(brief, seed)
     try:
-        return await run_ai(brief)
+        return await run_ai(brief, feedback)
     except httpx.HTTPStatusError as error:
         status = error.response.status_code
         logger.warning("Gemini generation failed with HTTP %s", status)

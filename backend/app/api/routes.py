@@ -1,7 +1,7 @@
 import asyncio
 import csv
 import io
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -10,6 +10,7 @@ from pydantic import HttpUrl
 
 from seed.briefs import SEEDS
 from ..models import repository as db
+from ..models import clients
 from ..models.schemas import Brief, Check, Star, check_copy
 from ..services import panel
 
@@ -41,21 +42,34 @@ async def validate_headline(body: Check):
 
 
 @router.post("/briefs", status_code=201)
-async def create_brief(brief: Brief, account: Account, response: Response):
+async def create_brief(
+    brief: Brief, account: Account, response: Response,
+    client_id: UUID | None = None, run_mode: Literal["auto", "demo"] = "auto",
+):
+    owner_id = account["id"] if account else None
+    feedback = []
+    effective_mode = "demo" if run_mode == "demo" else panel.mode()
+    if client_id is not None:
+        if owner_id is None:
+            raise HTTPException(401, "Sign in to run a client board.")
+        async with await db.connect() as conn:
+            if await clients.owned(conn, client_id, owner_id) is None:
+                raise HTTPException(404, "Client not found.")
+            if effective_mode == "ai":
+                feedback = await clients.feedback_context(conn, client_id)
     seed = next((seed for seed in SEEDS if tuple(brief.model_dump().values()) == seed[2:5]), None)
     if slots.locked():
         raise HTTPException(429, "The panel is busy. Try again shortly.")
     try:
         async with slots:
             async with asyncio.timeout(115):
-                board = await panel.run(brief, seed)
+                board = await panel.run(brief, seed, feedback=feedback, run_mode=effective_mode)
     except TimeoutError as exc:
         raise HTTPException(504, "The panel timed out. Try again.") from exc
     except panel.PanelError as exc:
         raise HTTPException(502, str(exc)) from exc
     async with await db.connect() as conn:
-        owner_id = account["id"] if account else None
-        identifier = await db.save(conn, brief, board, panel.mode(), owner_id=owner_id)
+        identifier = await db.save(conn, brief, board, effective_mode, owner_id=owner_id, client_id=client_id)
         response.headers["Cache-Control"] = "no-store"
         return await db.load(conn, identifier, owner_id)
 
