@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 import re
 
@@ -8,6 +9,8 @@ from pydantic import ValidationError
 
 from ..prompts import v1 as prompts
 from ..models.schemas import DESCRIPTION_LIMIT, HEADLINE_LIMIT, BrandReview, Brief, Pick, Review, check_copy
+
+logger = logging.getLogger("uvicorn.error")
 
 TARGET = 15
 SHORTLIST_SIZE = 5
@@ -174,7 +177,19 @@ async def run(brief: Brief, seed=None):
         return run_demo(brief, seed)
     try:
         return await run_ai(brief)
-    except httpx.HTTPError as error:
-        raise PanelError("The model provider is unavailable or rejected the request. Check its configuration and try again.") from error
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+        logger.warning("Gemini generation failed with HTTP %s", status)
+        messages = {
+            400: "Gemini rejected the request. Check the configured model and API key in Railway.",
+            401: "Gemini rejected the API key. Check the backend's Gemini credentials.",
+            403: "This Gemini project cannot access the configured model. Check its API key and model access.",
+            404: "Gemini could not find the configured model. Check GEMINI_MODEL in Railway.",
+            429: "Gemini is rate limited or out of quota. Check this project's limits in Google AI Studio.",
+        }
+        raise PanelError(messages.get(status, "Gemini is temporarily unavailable. Try again shortly.")) from error
+    except httpx.RequestError as error:
+        logger.warning("Gemini generation request failed: %s", type(error).__name__)
+        raise PanelError("The backend could not reach Gemini. Try again shortly.") from error
     except (KeyError, TypeError, IndexError, ValueError, ValidationError) as error:
         raise PanelError("An agent returned an unexpected response. Try running the panel again.") from error

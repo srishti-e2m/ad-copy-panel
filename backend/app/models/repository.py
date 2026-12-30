@@ -11,14 +11,14 @@ async def connect():
     return await psycopg.AsyncConnection.connect(dsn, row_factory=dict_row, connect_timeout=5)
 
 
-async def save(conn, brief, board, mode, seed_key=None):
+async def save(conn, brief, board, mode, seed_key=None, owner_id=None):
     identifier = uuid4()
     rows, picks, descriptions, rejected = board
     await conn.execute(
-        """INSERT INTO briefs (id, seed_key, product, audience, rules, mode, descriptions, rejected)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+        """INSERT INTO briefs (id, seed_key, product, audience, rules, mode, descriptions, rejected, owner_id)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (identifier, seed_key, brief.product, brief.audience, brief.rules, mode,
-         Jsonb(descriptions), Jsonb(rejected)),
+         Jsonb(descriptions), Jsonb(rejected), owner_id),
     )
     async with conn.cursor() as cursor:
         await cursor.executemany(
@@ -38,8 +38,8 @@ async def save(conn, brief, board, mode, seed_key=None):
     return identifier
 
 
-async def load(conn, identifier):
-    record = await (await conn.execute("SELECT * FROM briefs WHERE id=%s", (identifier,))).fetchone()
+async def load(conn, identifier, owner_id=None):
+    record = await (await conn.execute("SELECT * FROM briefs WHERE id=%s AND (owner_id IS NULL OR owner_id=%s)", (identifier, owner_id))).fetchone()
     if record is None:
         return None
     rows = await (await conn.execute(
@@ -57,4 +57,5 @@ async def load(conn, identifier):
         "SELECT headline_id AS id,rank,reason FROM shortlists WHERE brief_id=%s ORDER BY rank",
         (identifier,),
     )).fetchall()
+    record.pop("owner_id")
     return {**record, "headlines": rows, "shortlist": picks}
