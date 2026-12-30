@@ -51,4 +51,3 @@ def check_copy(text: str, limit: int = HEADLINE_LIMIT) -> dict:
     elif count > limit:
         reason = f"Exceeds the {limit}-character limit."
     return {"text": text, "count": count, "limit": limit, "accepted": reason is None, "reason": reason}
-

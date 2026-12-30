@@ -178,4 +178,3 @@ async def run(brief: Brief, seed=None):
         raise PanelError("The model provider is unavailable or rejected the request. Check its configuration and try again.") from error
     except (KeyError, TypeError, IndexError, ValueError, ValidationError) as error:
         raise PanelError("An agent returned an unexpected response. Try running the panel again.") from error
-

@@ -121,4 +121,3 @@ async def export(
                                   str(final_url), *headlines, *descriptions]))
     return Response(output.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="ad-copy-shortlist.csv"'})
-

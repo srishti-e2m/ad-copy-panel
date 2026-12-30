@@ -20,4 +20,3 @@ SEEDS = [
      "No safety guarantees, competition language or claims about age eligibility.",
      "Family Cycling Class|Start Cycling Together|Learn to Cycle as a Family|Weekend Cycling Practice|Cycling for New Riders|Explore CircleStep Classes|A Class for First Rides|Practice Pedaling Together|Book a Family Cycling Class|Learn the Cycling Basics|Plan a Family Cycling Day|See Beginner Bike Classes|Try a Family Bike Class|Explore Weekend Cycling|Get Started With Cycling"),
 ]
-

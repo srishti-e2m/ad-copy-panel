@@ -65,4 +65,3 @@ class AgentFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rejected[0]["count"], 31)
         self.assertEqual(sum(prompt == prompts.WRITER for prompt, _ in calls), 2)
         self.assertGreater(dict(calls)[prompts.WRITER], dict(calls)[prompts.CUSTOMER])
-

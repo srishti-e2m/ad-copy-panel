@@ -76,4 +76,3 @@ async def initialize():
             if not exists:
                 brief = Brief(product=product, audience=audience, rules=rules)
                 await save(conn, brief, run_demo(brief, seed), "demo", key)
-

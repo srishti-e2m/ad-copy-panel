@@ -47,4 +47,3 @@ params = urlencode({"campaign": "Desk Lighting", "ad_group": "Copper Lamps", "fi
 export = list(csv.DictReader(io.StringIO(call(url + "/export.csv?" + params))))
 assert len(export) == 1 and export[0]["Headline 5"] and export[0]["Description 2"]
 print("Compose smoke passed: examples, validation, generation, scoring, shortlist, favourites and CSV.")
-
