@@ -7,13 +7,13 @@ import re
 import httpx
 from pydantic import ValidationError
 
-from ..prompts import v2 as prompts
+from .ranking import SHORTLIST_SIZE, moderator_pool, overall_score
+from ..prompts import v3 as prompts
 from ..models.schemas import DESCRIPTION_LIMIT, HEADLINE_LIMIT, BrandReview, Brief, Pick, Review, check_copy
 
 logger = logging.getLogger("uvicorn.error")
 
 TARGET = 15
-SHORTLIST_SIZE = 5
 OUTPUT_LIMITS = {
     prompts.WRITER: ("copywriter", 4096),
     prompts.CUSTOMER: ("customer", 6144),
@@ -112,14 +112,20 @@ async def run_ai(brief, feedback=()):
         for row in rows:
             row.update(customer=customers[row["id"]], brand=brands[row["id"]])
 
-        eligible = [row for row in rows if row["brand"]["compliant"]]
+        eligible, required = moderator_pool(rows)
         if len(eligible) < SHORTLIST_SIZE:
             raise PanelError("Fewer than five headlines passed brand review. Revise the brief or try again.")
-        shortlist = await ask(client, prompts.MODERATOR, {**data, "eligible": eligible}, 0.2)
+        shortlist = await ask(client, prompts.MODERATOR, {
+            **data, "eligible": eligible, "required_ids": required,
+        }, 0.2)
         picks = [Pick.model_validate(item).model_dump() for item in shortlist["picks"]]
         chosen = {pick["id"] for pick in picks}
-        if len(picks) != 5 or len(chosen) != 5 or not chosen <= {row["id"] for row in eligible}:
+        scores = {row["id"]: row["overall_score"] for row in eligible}
+        if (len(picks) != SHORTLIST_SIZE or len(chosen) != SHORTLIST_SIZE or
+                not set(required) <= chosen <= scores.keys()):
             raise PanelError("The moderator returned invalid picks. Try again.")
+        # Python's stable sort retains the moderator's order within a score tie.
+        picks.sort(key=lambda pick: -scores[pick["id"]])
     return rows, picks, list(descriptions.values()), rejected
 
 
@@ -146,12 +152,9 @@ def run_demo(brief, seed=None):
         ("Explore the Details", "Suggests reading through the product details.", "explore"),
     ]
     if seed:
-        options = [
-            (line, "Uses a direct action relevant to my search." if i % 3 == 0
-             else "Connects the offer to my routine." if i % 3 == 1
-             else "Names a detail I would look for in a search.", ("action", "routine", "detail")[i % 3])
-            for i, line in enumerate(seed[5].split("|"))
-        ]
+        options = [(line, customer_reason, angle) for line, angle, _, _, customer_reason, _ in seed[5]]
+    seed_reviews = {line.casefold(): (customer, brand, brand_reason)
+                    for line, _, customer, brand, _, brand_reason in seed[5]} if seed else {}
     accepted, rejected = {}, []
     collect([DEMO_OVER_LIMIT, *(line for line, _, _ in options)], accepted, rejected, HEADLINE_LIMIT, TARGET)
     if len(accepted) != TARGET:
@@ -161,23 +164,25 @@ def run_demo(brief, seed=None):
     for identifier, (key, item) in enumerate(accepted.items(), 1):
         reason, angle = metadata[key]
         angles[identifier] = angle
-        score = {"action": 9, "routine": 8, "detail": 7, "details": 7,
-                 "compare": 8, "plain": 6, "explore": 6}[angle]
+        if seed:
+            score, brand_score, brand_reason = seed_reviews[key]
+        else:
+            score = {"details": 7, "compare": 8, "plain": 6, "explore": 6}[angle]
+            brand_score = 6
+            brand_reason = "Neutral template with no performance claim. Review custom rules manually."
         rows.append({"id": identifier, "text": item["text"], "count": item["count"],
                      "customer": {"score": score, "reason": reason},
-                     "brand": {"score": 8 if seed else 6, "compliant": True if seed else None,
-                               "reason": "Reviewed starter copy for this fictional brief." if seed else
-                               "Neutral template with no performance claim. Review custom rules manually."}})
+                     "brand": {"score": brand_score, "compliant": True if seed else None,
+                               "reason": brand_reason}})
     selected, covered = [], set()
-    for _ in range(5):
+    for _ in range(SHORTLIST_SIZE):
         pick = max((row for row in rows if row["id"] not in selected),
-                   key=lambda row: (angles[row["id"]] not in covered,
-                                    row["customer"]["score"] + row["brand"]["score"], -row["id"]))
+                   key=lambda row: (overall_score(row), angles[row["id"]] not in covered, -row["id"]))
         selected.append(pick["id"])
         covered.add(angles[pick["id"]])
     by_id = {row["id"]: row for row in rows}
     picks = [{"id": i, "reason": by_id[i]["customer"]["reason"] +
-              (" It matches the starter brief's brand rules." if seed else
+              (" " + by_id[i]["brand"]["reason"] if seed else
                " Its neutral wording keeps the product the focus.")} for i in selected]
     descriptions, ignored = {}, []
     collect([f"Explore {product} and see if it fits what you are looking for.",

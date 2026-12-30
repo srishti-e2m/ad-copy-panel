@@ -5,6 +5,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from ..services.ranking import overall_score
+
 
 async def connect():
     dsn = os.environ["DATABASE_URL"].replace("postgres://", "postgresql://", 1)
@@ -15,8 +17,8 @@ async def save(conn, brief, board, mode, seed_key=None, owner_id=None, client_id
     identifier = uuid4()
     rows, picks, descriptions, rejected = board
     await conn.execute(
-        """INSERT INTO briefs (id, seed_key, product, audience, rules, mode, descriptions, rejected, owner_id, client_id)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        """INSERT INTO briefs (id, seed_key, product, audience, rules, mode, descriptions, rejected, owner_id, client_id, ranking_method)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'overall_v1')""",
         (identifier, seed_key, brief.product, brief.audience, brief.rules, mode,
          Jsonb(descriptions), Jsonb(rejected), owner_id, client_id),
     )
@@ -25,6 +27,12 @@ async def save(conn, brief, board, mode, seed_key=None, owner_id=None, client_id
             "INSERT INTO headlines (brief_id,id,text,count) VALUES (%s,%s,%s,%s)",
             [(identifier, row["id"], row["text"], row["count"]) for row in rows],
         )
+    await save_reviews(conn, identifier, rows, picks)
+    return identifier
+
+
+async def save_reviews(conn, identifier, rows, picks):
+    async with conn.cursor() as cursor:
         await cursor.executemany(
             """INSERT INTO scores (brief_id,headline_id,agent,score,reason,compliant)
                VALUES (%s,%s,%s,%s,%s,%s)""",
@@ -35,7 +43,6 @@ async def save(conn, brief, board, mode, seed_key=None, owner_id=None, client_id
             "INSERT INTO shortlists (brief_id,headline_id,rank,reason) VALUES (%s,%s,%s,%s)",
             [(identifier, item["id"], rank, item["reason"]) for rank, item in enumerate(picks, 1)],
         )
-    return identifier
 
 
 async def load(conn, identifier, owner_id=None, client_id=None, include_feedback=True):
@@ -57,6 +64,8 @@ async def load(conn, identifier, owner_id=None, client_id=None, include_feedback
            WHERE h.brief_id=%s ORDER BY h.id""",
         (identifier,),
     )).fetchall()
+    for row in rows:
+        row["overall_score"] = overall_score(row)
     picks = await (await conn.execute(
         "SELECT headline_id AS id,rank,reason FROM shortlists WHERE brief_id=%s ORDER BY rank",
         (identifier,),

@@ -20,13 +20,13 @@ Ad Copy Panel turns a campaign brief into 15 validated Google Ads headlines, two
 
 ## Mentor demo
 
-1. Open [Workspace](https://ad-copy-panel.vercel.app/workspace) and select **Chairside Planner**. Its audience is a busy dentist in Pune and its brand rules rule out discounts, guarantees, and superlatives. Click **Run panel**.
+1. Open [Workspace](https://ad-copy-panel.vercel.app/workspace) and select **Chairside Planner**. Its audience is a busy dentist in Pune and its brand rules prohibit discounts, guarantees, and superlatives. Click **Run panel**.
 2. In **Headline board**, show 15 distinct headlines and compare the customer and brand scores and reasons.
 3. In **Headline tools → Character check**, click **Try over-limit example**. The API counts 53 characters and rejects it against the limit of 30.
 4. In **Final shortlist**, show the five picks and moderator reasons. Star an idea and switch to **Starred** to confirm that the human choice is available independently.
 5. Open **Ad descriptions** or **Export shortlist CSV** to show the stretch goals.
 
-The workspace indicates the active mode. **AI panel** runs the Gemini workflow when you submit a brief. **Demo mode** runs deterministic examples and template reviews without a model key. The starter board shows sample reviews until you run a new brief.
+The workspace indicates the active mode. **AI panel** runs the Gemini workflow when you submit a brief. **Demo mode** runs deterministic examples and template reviews without a model key. To demonstrate scoring without using Gemini, choose **Run demo** when AI is enabled or **Run panel** in demo mode. The sample briefs use fictional editorial reviews. Private demo access uses normal registration and sign-in. The repository contains no shared demo password.
 
 ## Client review and ranking
 
@@ -35,7 +35,18 @@ The workspace indicates the active mode. **AI panel** runs the Gemini workflow w
 3. Open **Add feedback** under any client headline. Choose **Keep**, **Revise** or **Avoid** and optionally add up to 240 characters. The next AI run for that client sends up to eight examples to Gemini’s writer. Explicit feedback comes first, newest first, then starred ideas from recent boards. The writer gets guidance from those examples and Python excludes exact case-insensitive matches to selected Avoid entries. Keep sensitive information out of notes.
 4. Choose **Create review link** to share all current and future boards for that client. Anyone with the link can see the briefs, copy, reviews, stars and picks. Owner notes and editing controls stay private. **Revoke link** blocks future requests. It cannot recall copies already viewed.
 
-**Ranking.** Gemini’s moderator considers only brand-compliant headlines, weighing relevance, brand fit and variety. Each pick has its own reason. Average score is (customer + brand) / 2 and is available as a separate sort. Template boards prioritise a new angle, then higher combined scores, then earlier draft order.
+### What decides the top five?
+
+**Overall score = (customer score + brand score) ÷ 2**. A customer score of 10 and a brand score of 9 give 9.5 out of 10. This is an editorial rating. It cannot predict click-through rate.
+
+1. FastAPI excludes every headline that fails the brand check. A high numeric score cannot override a violation.
+2. Python finds the fifth-highest eligible score. Every headline above it must be picked. The moderator gets those headlines and everyone tied at the cutoff.
+3. The moderator chooses among ties for specificity and variety and gives a reason for each pick. Python verifies the five IDs and sorts by descending score, preserving moderator order within ties.
+4. **Moderator rank** pins the five picks first. **Overall score** sorts all 15 ideas, including excluded ones. Stars, filters and sorting never change the saved picks.
+
+Demo boards use the same arithmetic, with new angles then draft order breaking ties. Custom templates require manual brand review. Older saved boards keep their original decisions and display scores for comparison.
+
+![Chairside Planner demo showing five ranked choices with critic scores and overall scores](docs/overall-score.png)
 
 **Fallback.** A truncated model response or failed AI run returns an error without saving a partial board. For a panel error or timeout, choose **Use templates** to create a labelled demo board without another Gemini call. Templates ignore feedback and need manual brand review. Earlier AI requests may already have consumed tokens.
 
@@ -54,7 +65,7 @@ flowchart LR
 | Copywriter | Drafts search headlines and descriptions from the campaign brief | Candidate copy |
 | Customer persona | Judges relevance and click appeal as the buyer described in the brief | A 1–10 score and reason per headline |
 | Brand manager | Reviews voice, brand rules, and unsupported claims | A 1–10 score, reason, and compliance flag per headline |
-| Moderator | Ranks eligible ideas using both critiques and the variety of the set | Five ranked headline IDs with reasons |
+| Moderator | Confirms the highest eligible scores, resolves ties and explains each pick | Five ranked headline IDs with reasons |
 
 FastAPI validates the writer's drafts before it sends 15 unique headlines to both critics concurrently. Python trims and normalizes the text, counts wide characters as two, and rejects duplicate or over-limit headlines. The moderator receives only the brand-compliant options. The API verifies review coverage and shortlist IDs, then commits the complete board in one PostgreSQL transaction.
 
@@ -98,7 +109,7 @@ For live agents locally, copy `.env.example` to `.env`, add a Gemini key, and re
 
 | Table | Purpose |
 | --- | --- |
-| `briefs` | Campaign inputs, owner when signed in, run mode, descriptions, and rejected drafts |
+| `briefs` | Campaign inputs, owner when signed in, run mode, ranking method, descriptions, and rejected drafts |
 | `headlines` | Headline text, checked count, and favourite state |
 | `scores` | Customer and brand scores and reasons, plus the brand compliance flag |
 | `shortlists` | Moderator rank and reason for each selection |
@@ -107,7 +118,7 @@ For live agents locally, copy `.env.example` to `.env`, add a Gemini key, and re
 | `accounts`, `account_sessions`, `auth_attempts` | Password hashes, expiring session digests, and authentication attempt limits |
 | `schema_migrations` | Applied migration filenames |
 
-Each headline is identified by `(brief_id, id)`. Critic reviews and shortlist selections reference that same key. See the [initial schema](backend/migrations/001_initial.sql) and [accounts migration](backend/migrations/002_accounts.sql), plus the [client review migration](backend/migrations/003_client_review.sql).
+Each headline is identified by `(brief_id, id)`. Critic reviews and shortlist selections reference that same key. See the [initial schema](backend/migrations/001_initial.sql) and [accounts migration](backend/migrations/002_accounts.sql), plus the [client review migration](backend/migrations/003_client_review.sql) and [ranking migration](backend/migrations/004_ranking_method.sql).
 
 ## Repository layout
 
