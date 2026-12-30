@@ -12,7 +12,7 @@ docker compose up --build
 
 Open the board at [http://localhost:8080](http://localhost:8080). FastAPI Swagger is at [http://localhost:8000/docs](http://localhost:8000/docs). PostgreSQL creates and loads five fictional example boards on first startup. The database volume preserves boards and stars.
 
-To enable the model agents, copy `.env.example` to `.env` and add your `OPENAI_API_KEY`. Keep the key server-side. Restart with `docker compose up --build`. The default model is `gpt-4o-mini`. If you override it, use an OpenAI Chat Completions model that supports JSON mode and configurable temperature. The top bar shows the active mode. The preloaded example boards always show sample reviews until you run a new board.
+To enable the model agents, copy `.env.example` to `.env` and add your `GEMINI_API_KEY`. Create the key in [Google AI Studio](https://aistudio.google.com/app/apikey). Keep it server-side and confirm model access and quota in [AI Studio rate limits](https://aistudio.google.com/docs/rate-limits). Restart with `docker compose up --build`. The default model is `gemini-3.5-flash-lite`. If you override it, use a Gemini model available to your project that supports JSON output. The top bar shows the active mode. The preloaded example boards always show sample reviews until you run a new board.
 
 ## Mentor demo
 
@@ -28,7 +28,7 @@ Google Ads limits are 30 characters for headlines and 90 for descriptions. See [
 
 1. Push the repository to GitHub. Open a pull request from `feature/ad-copy-panel` into `main` and merge it after CI passes.
 2. In Railway, create a project, add PostgreSQL, and deploy a service from GitHub with root directory `/backend`. Use `/backend/railway.json` as the config file path if configuring it explicitly. Railway builds the Dockerfile and the service listens on its injected `PORT`.
-3. In the backend service, set `DATABASE_URL` to `${{Postgres.DATABASE_URL}}` (use your database service's actual name). Set `OPENAI_API_KEY` and optionally `OPENAI_MODEL`. Generate a public domain in Railway and verify `/api/health`.
+3. In the backend service, set `DATABASE_URL` to `${{Postgres.DATABASE_URL}}` (use your database service's actual name). Set `GEMINI_API_KEY` and optionally `GEMINI_MODEL`. Generate a public domain in Railway and verify `/api/health`.
 4. Import the GitHub repo into Vercel with root directory `frontend` and the **Other** framework preset. Set `PUBLIC_API_BASE_URL` to your Railway service's HTTPS origin. The build command and output directory are in `frontend/vercel.json`.
 5. Set Railway's `CORS_ORIGINS` to the production Vercel HTTPS origin, with no trailing slash. Separate multiple explicitly allowed origins with commas. Reload the Vercel site after Railway redeploys and run the mentor demo against the live deployment.
 

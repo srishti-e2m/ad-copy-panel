@@ -57,7 +57,7 @@ class AgentFlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(1, {row["id"] for row in data["eligible"]})
             return {"picks": [{"id": i, "reason": "Clear search intent and brand fit."} for i in range(2, 7)]}
 
-        with patch.dict("os.environ", OPENAI_API_KEY="test"), patch.object(panel, "ask", mock_agent):
+        with patch.dict("os.environ", GEMINI_API_KEY="test"), patch.object(panel, "ask", mock_agent):
             rows, picks, descriptions, rejected = await panel.run_ai(brief)
         self.assertEqual([item["id"] for item in picks], [2, 3, 4, 5, 6])
         self.assertEqual(len(rows), 15)

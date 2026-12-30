@@ -19,7 +19,7 @@ class PanelError(Exception):
 
 
 def mode() -> str:
-    return "ai" if os.getenv("OPENAI_API_KEY") else "demo"
+    return "ai" if os.getenv("GEMINI_API_KEY") else "demo"
 
 
 def collect(drafts, accepted, rejected, limit, target):
@@ -44,28 +44,28 @@ def index_reviews(payload, schema, expected):
 
 
 async def ask(client, prompt, data, temperature):
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", model):
+        raise PanelError("Set GEMINI_MODEL to a Gemini model ID.")
     response = await client.post(
-        "/v1/chat/completions",
+        f"/v1beta/models/{model}:generateContent",
         json={
-            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-            "temperature": temperature,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
-            ],
+            "systemInstruction": {"parts": [{"text": prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": json.dumps(data, ensure_ascii=False)}]}],
+            "generationConfig": {"temperature": temperature, "responseMimeType": "application/json"},
         },
     )
     response.raise_for_status()
-    return json.loads(response.json()["choices"][0]["message"]["content"])
+    parts = response.json()["candidates"][0]["content"]["parts"]
+    return json.loads("".join(part.get("text", "") for part in parts if not part.get("thought")))
 
 
 async def run_ai(brief):
     data = brief.model_dump()
     headlines, descriptions, rejected = {}, {}, []
     async with httpx.AsyncClient(
-        base_url="https://api.openai.com",
-        headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"},
+        base_url="https://generativelanguage.googleapis.com",
+        headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
         timeout=35,
     ) as client:
         for _ in range(3):
