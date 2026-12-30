@@ -31,7 +31,7 @@ Seeded demo mode makes zero model calls. A successful live run usually makes fou
 
 ## 8. What I skipped and what I’d add next
 
-Login and private workspaces are outside this demo. A board uses an unlisted UUID, and anyone with its link can update favourites. Next I would add authenticated ownership and separate brand review for descriptions.
+Accounts use Argon2id password hashes and opaque server-side sessions that expire after 12 hours. Only the owning account can open, star or export a private board. Guests can still share unlisted board links. Email verification, password reset and social sign-in are outside this demo. The browser keeps its session token in tab-scoped storage so the Vercel frontend can authenticate to Railway. Interface transitions respect the operating system setting and an in-app motion toggle. [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [W3C reduced motion guidance](https://www.w3.org/WAI/WCAG22/Techniques/css/C39)
 
 ## 9. Demo steps and what happened in each
 
@@ -40,4 +40,4 @@ Login and private workspaces are outside this demo. A board uses an unlisted UUI
 3. Tried the over-limit example. Its 53-character count exceeded the maximum of 30.
 4. Reviewed the five ranked moderator picks and their reasons.
 
-The README screenshot shows the seeded demo board. Live AI output depends on the configured Gemini project and quota.
+The README screenshot shows the homepage and its example panel. Live AI output depends on the configured Gemini project and quota.

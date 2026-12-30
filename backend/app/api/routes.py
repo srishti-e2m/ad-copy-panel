@@ -4,8 +4,8 @@ import io
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from .auth import optional_account
 from pydantic import HttpUrl
 
 from seed.briefs import SEEDS
@@ -15,6 +15,7 @@ from ..services import panel
 
 router = APIRouter(prefix="/api")
 slots = asyncio.Semaphore(2)
+Account = Annotated[dict | None, Depends(optional_account)]
 
 
 @router.get("/health")
@@ -40,7 +41,7 @@ async def validate_headline(body: Check):
 
 
 @router.post("/briefs", status_code=201)
-async def create_brief(brief: Brief):
+async def create_brief(brief: Brief, account: Account, response: Response):
     seed = next((seed for seed in SEEDS if tuple(brief.model_dump().values()) == seed[2:5]), None)
     if slots.locked():
         raise HTTPException(429, "The panel is busy. Try again shortly.")
@@ -53,25 +54,30 @@ async def create_brief(brief: Brief):
     except panel.PanelError as exc:
         raise HTTPException(502, str(exc)) from exc
     async with await db.connect() as conn:
-        identifier = await db.save(conn, brief, board, panel.mode())
-        return await db.load(conn, identifier)
+        owner_id = account["id"] if account else None
+        identifier = await db.save(conn, brief, board, panel.mode(), owner_id=owner_id)
+        response.headers["Cache-Control"] = "no-store"
+        return await db.load(conn, identifier, owner_id)
 
 
 @router.get("/briefs/{identifier}")
-async def get_brief(identifier: UUID):
+async def get_brief(identifier: UUID, account: Account, response: Response):
     async with await db.connect() as conn:
-        board = await db.load(conn, identifier)
+        board = await db.load(conn, identifier, account["id"] if account else None)
     if board is None:
         raise HTTPException(404, "Board not found.")
+    response.headers["Cache-Control"] = "no-store"
     return board
 
 
 @router.patch("/briefs/{identifier}/headlines/{headline_id}/star")
-async def star(identifier: UUID, headline_id: int, body: Star):
+async def star(identifier: UUID, headline_id: int, body: Star, account: Account):
     async with await db.connect() as conn:
         result = await (await conn.execute(
-            "UPDATE headlines SET starred=%s WHERE brief_id=%s AND id=%s AND id BETWEEN 1 AND 15 RETURNING starred",
-            (body.starred, identifier, headline_id),
+            """UPDATE headlines SET starred=%s WHERE brief_id=%s AND id=%s AND id BETWEEN 1 AND 15
+               AND EXISTS (SELECT 1 FROM briefs WHERE briefs.id=headlines.brief_id
+                           AND (owner_id IS NULL OR owner_id=%s)) RETURNING starred""",
+            (body.starred, identifier, headline_id, account["id"] if account else None),
         )).fetchone()
     if result is None:
         raise HTTPException(404, "Headline not found.")
@@ -90,10 +96,11 @@ async def export(
     campaign: Annotated[str, Query(min_length=1, max_length=200)],
     ad_group: Annotated[str, Query(min_length=1, max_length=200)],
     final_url: HttpUrl,
+    account: Account,
 ):
     if not campaign.strip() or not ad_group.strip():
         raise HTTPException(422, "Enter a campaign and an ad group.")
-    board = await get_brief(identifier)
+    board = await get_brief(identifier, account, Response())
     by_id = {item["id"]: item["text"] for item in board["headlines"]}
     headlines = [by_id[item["id"]] for item in board["shortlist"]]
     descriptions = [item["text"] for item in board["descriptions"]]
@@ -105,4 +112,4 @@ async def export(
     writer.writerow(map(csv_cell, [campaign.strip(), ad_group.strip(), "Responsive search ad",
                                   str(final_url), *headlines, *descriptions]))
     return Response(output.getvalue(), media_type="text/csv",
-                    headers={"Content-Disposition": 'attachment; filename="ad-copy-shortlist.csv"'})
+                    headers={"Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="ad-copy-shortlist.csv"'})

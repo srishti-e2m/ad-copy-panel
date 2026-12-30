@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
+import "./site.css";
 
-const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+import { json, request, sessionToken, setSession } from "./api";
+import { Account, AuthPage, Guide, Home, SiteFooter, SiteHeader } from "./pages";
+
 const emptyBrief = { product: "", audience: "", rules: "" };
 const overLimit = "Plan Better Campaigns With Our Headline Writing Panel";
 const fields = [
@@ -10,25 +13,6 @@ const fields = [
   ["audience", "Target audience", 3, 1200, "e.g. A busy dentist in Pune"],
   ["rules", "Brand rules", 3, 1200, "e.g. No discounts or superlatives"],
 ];
-
-async function request(path, { method = "GET", body } = {}) {
-  const response = await fetch(apiBase + path, {
-    method,
-    ...(body === undefined ? {} : {
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  });
-  if (!response.ok) {
-    const { detail } = await response.json().catch(() => ({}));
-    throw new Error(typeof detail === "string" ? detail : `Request failed (${response.status}).`);
-  }
-  return response;
-}
-
-async function json(path, options) {
-  return (await request(path, options)).json();
-}
 
 function Status({ message, kind = "" }) {
   return message ? <p className={`status ${kind}`} role={kind === "error" ? "alert" : "status"}>{message}</p> : null;
@@ -164,7 +148,7 @@ function Board({ board, onStar }) {
         </div>
       </div>
       <Status message={error} kind="error" />
-      <div className="table-wrap"><table>
+      <div className="table-wrap enter" key={String(starredOnly)}><table>
         <thead><tr><th scope="col">Copywriter</th><th scope="col">Customer persona</th><th scope="col">Brand manager</th>
           <th scope="col"><span className="sr-only">Favourite</span></th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.id}>
@@ -190,7 +174,7 @@ function Board({ board, onStar }) {
   </>;
 }
 
-function App() {
+function Workspace() {
   const [mode, setMode] = useState("");
   const [examples, setExamples] = useState([]);
   const [selected, setSelected] = useState("");
@@ -224,6 +208,11 @@ function App() {
       setMode(health.mode);
       setExamples(samples);
     } catch (error) {
+      if (error.status === 401 && sessionToken()) {
+        setSession(null);
+        location.replace("/sign-in");
+        return;
+      }
       setConnectionError(`Could not connect to the panel. ${error.message}`);
     }
   }
@@ -243,6 +232,7 @@ function App() {
     try {
       const result = await json("/api/briefs", { method: "POST", body });
       const url = new URL(location.href);
+      url.pathname = "/workspace";
       url.searchParams.set("brief", result.id);
       url.hash = "";
       history.replaceState(null, "", url);
@@ -269,16 +259,10 @@ function App() {
     } : current);
   }
 
-  return <>
-    <header className="topbar"><div className="shell top-inner">
-      <div className="wordmark"><span aria-hidden="true">✦</span> Ad Copy Panel</div>
-      <div className="top-actions"><a href="#brief">Brief</a><a href="#board">Board</a>
-        <span className="mode">{connectionError ? "Offline" : mode === "ai" ? "AI panel" : mode === "demo" ? "Demo mode" : "Connecting"}</span>
-      </div>
-    </div></header>
-    <main className="shell">
+  return <main className="shell enter" id="main-content">
       <section className="intro">
-        <p className="eyebrow">GOOGLE ADS WORKSPACE</p><h1>Ad copy brainstorm</h1>
+        <div><p className="eyebrow">GOOGLE ADS WORKSPACE</p><h1>Ad copy brainstorm</h1></div>
+        <span className="mode">{connectionError ? "Offline" : mode === "ai" ? "AI panel" : mode === "demo" ? "Demo mode" : "Connecting"}</span>
         <p>Draft headlines, get two perspectives, and shortlist the strongest ideas.</p>
       </section>
       {connectionError && <>
@@ -305,7 +289,7 @@ function App() {
             </form>
             {runStatus && <Status {...runStatus} />}
           </section>
-          <CharacterCheck />
+          <details className="surface disclosure tools-drawer" open><summary>Headline tools</summary><CharacterCheck /></details>
         </aside>
         <section id="board" className="board" aria-label="Headline board">
           {board ? <Board key={board.id} board={board} onStar={updateStar} /> :
@@ -314,11 +298,21 @@ function App() {
             </div>}
         </section>
       </div>
-    </main>
-    <footer className="shell">Ad Copy Panel
-      <a href="https://support.google.com/google-ads/answer/7684791" target="_blank" rel="noopener noreferrer">Google Ads headline limits ↗</a>
-    </footer>
-  </>;
+  </main>;
+}
+
+function App() {
+  const path = location.pathname.replace(/\/$/, "") || "/";
+  const fromBoardLink = path === "/" && new URLSearchParams(location.search).has("brief");
+  const route = fromBoardLink ? "/workspace" : path;
+  const page = {
+    "/": <Home />, "/workspace": <Workspace />, "/how-it-works": <Guide />,
+    "/sign-in": <AuthPage />, "/account": <Account />,
+  }[route] ?? <main className="shell inner-page" id="main-content">
+    <h1>Page not found</h1><a className="action action-dark" href="/">Back to home</a>
+  </main>;
+  return <><a className="skip-link" href="#main-content">Skip to content</a>
+    <SiteHeader path={route} />{page}<SiteFooter /></>;
 }
 
 createRoot(document.getElementById("root")).render(<App />);
