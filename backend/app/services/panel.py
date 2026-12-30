@@ -6,8 +6,8 @@ import re
 import httpx
 from pydantic import ValidationError
 
-from . import prompts
-from .models import DESCRIPTION_LIMIT, HEADLINE_LIMIT, BrandReview, Brief, Pick, Review, check_copy
+from ..prompts import v1 as prompts
+from ..models.schemas import DESCRIPTION_LIMIT, HEADLINE_LIMIT, BrandReview, Brief, Pick, Review, check_copy
 
 TARGET = 15
 SHORTLIST_SIZE = 5

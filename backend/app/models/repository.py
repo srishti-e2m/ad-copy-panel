@@ -1,14 +1,9 @@
 import os
-from pathlib import Path
 from uuid import uuid4
 
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-
-from .models import Brief
-from .panel import run_demo
-from .seeds import SEEDS
 
 
 async def connect():
@@ -63,16 +58,3 @@ async def load(conn, identifier):
         (identifier,),
     )).fetchall()
     return {**record, "headlines": rows, "shortlist": picks}
-
-
-async def initialize():
-    async with await connect() as conn:
-        # Serialize schema installation and seed inserts across replica startups.
-        await conn.execute("SELECT pg_advisory_xact_lock(371109)")
-        await conn.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
-        for seed in SEEDS:
-            key, _, product, audience, rules, _ = seed
-            exists = await (await conn.execute("SELECT id FROM briefs WHERE seed_key=%s", (key,))).fetchone()
-            if not exists:
-                brief = Brief(product=product, audience=audience, rules=rules)
-                await save(conn, brief, run_demo(brief, seed), "demo", key)

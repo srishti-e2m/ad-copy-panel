@@ -5,93 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f7fb">
   <title>Ad Copy Panel</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235739d4'/%3E%3Cpath d='M16 5l2.5 8.5L27 16l-8.5 2.5L16 27l-2.5-8.5L5 16l8.5-2.5Z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css">
-  <script type="module" src="app.js"></script>
 </head>
 <body>
-<header class="topbar"><div class="shell top-inner">
-  <div class="wordmark"><span aria-hidden="true">✦</span> Ad Copy Panel</div>
-  <div class="top-actions"><a href="#brief">Brief</a><a href="#board">Board</a><span class="mode" id="mode">Connecting</span></div>
-</div></header>
-<main class="shell">
-  <section class="intro">
-    <p class="eyebrow">GOOGLE ADS WORKSPACE</p>
-    <h1>Ad copy brainstorm</h1>
-    <p>Draft headlines, get two perspectives, and shortlist the strongest ideas.</p>
-  </section>
-  <p id="connection-error" class="error" role="alert" hidden></p>
-  <button id="reconnect" type="button" class="subtle" hidden>Retry connection</button>
-  <div class="workspace">
-    <aside class="sidebar">
-      <section class="surface form-panel" id="brief">
-        <div class="section-heading"><h2>Campaign brief</h2><p>Give the panel a product, a buyer and rules to work with.</p></div>
-        <label for="examples">Fictional client</label>
-        <select id="examples"><option value="">Custom brief</option></select>
-        <form id="brief-form">
-          <label for="product">Product or service</label>
-          <textarea id="product" name="product" rows="2" required maxlength="240" placeholder="e.g. A booking calendar for dental clinics"></textarea>
-          <label for="audience">Target audience</label>
-          <textarea id="audience" name="audience" rows="3" required maxlength="1200" placeholder="e.g. A busy dentist in Pune"></textarea>
-          <label for="rules">Brand rules</label>
-          <textarea id="rules" name="rules" rows="3" required maxlength="1200" placeholder="e.g. No discounts or superlatives"></textarea>
-          <button class="primary" id="run" type="submit" disabled><span aria-hidden="true">✦</span> Run panel</button>
-        </form>
-        <p id="run-status" aria-live="polite" class="status" hidden></p>
-      </section>
-      <section class="surface validator">
-        <div class="section-heading"><h2>Character check</h2><p>Google Ads headlines allow up to 30 characters.</p></div>
-        <form id="check-form">
-          <label for="check-text">Test a headline</label>
-          <input id="check-text" maxlength="500" placeholder="Enter a headline" required>
-          <div class="check-actions"><button type="submit" class="secondary">Check limit</button>
-          <button type="button" id="long-example" class="text-button">Try over-limit example</button></div>
-        </form>
-        <p id="check-result" aria-live="polite" class="status" hidden></p>
-      </section>
-    </aside>
-    <section id="board" class="board" aria-label="Headline board">
-      <div id="empty" class="surface empty" role="status"><h2>Headline board</h2><p>Run the panel to see headlines, critiques and the moderator’s top five.</p></div>
-      <div id="results" hidden>
-        <section class="shortlist">
-          <div class="shortlist-heading"><div><p class="eyebrow">MODERATOR’S PICKS</p><h2>Final shortlist</h2></div><span class="pill">Top 5</span></div>
-          <ol id="picks"></ol>
-        </section>
-        <section class="surface review">
-          <div class="review-heading"><div><h2>Headline board</h2><p id="board-meta"></p></div>
-            <div class="tabs" role="group" aria-label="Filter headlines">
-              <button id="all" type="button" aria-pressed="true">All headlines</button>
-              <button id="favorites" type="button" aria-pressed="false">Starred <span id="star-count">0</span></button>
-            </div>
-          </div>
-          <p id="board-error" class="error" role="alert" hidden></p>
-          <div class="table-wrap"><table>
-            <thead><tr><th scope="col">Copywriter</th><th scope="col">Customer persona</th><th scope="col">Brand manager</th><th scope="col"><span class="sr-only">Favourite</span></th></tr></thead>
-            <tbody id="rows"></tbody>
-          </table></div>
-          <p id="no-stars" class="empty-filter" hidden>Star a headline to find it here.</p>
-        </section>
-        <details class="surface disclosure" id="rejection-box">
-          <summary>Rejected drafts <span id="rejected-count"></span></summary><ul id="rejected"></ul>
-        </details>
-        <details class="surface disclosure">
-          <summary>Ad descriptions <span id="description-count"></span></summary><ul id="descriptions"></ul>
-          <p class="fineprint">Review descriptions against your brand rules before using them in an ad.</p>
-        </details>
-        <details class="surface disclosure">
-          <summary>Export shortlist CSV</summary>
-          <form id="export-form">
-            <label for="campaign">Campaign name</label><input id="campaign" name="campaign" maxlength="200" required>
-            <label for="ad-group">Ad group</label><input id="ad-group" name="ad_group" maxlength="200" required>
-            <label for="final-url">Final URL</label><input id="final-url" name="final_url" type="url" placeholder="https://example.com" required>
-            <button class="secondary" type="submit">Download CSV</button>
-            <p id="export-status" class="status" aria-live="polite" hidden></p>
-          </form>
-        </details>
-      </div>
-    </section>
-  </div>
-</main>
-<footer class="shell">Ad Copy Panel <a href="https://support.google.com/google-ads/answer/7684791" target="_blank" rel="noopener noreferrer">Google Ads headline limits ↗</a></footer>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
 </body>
 </html>
