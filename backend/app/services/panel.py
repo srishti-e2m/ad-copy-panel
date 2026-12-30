@@ -8,8 +8,9 @@ import httpx
 from pydantic import ValidationError
 
 from .ranking import SHORTLIST_SIZE, moderator_pool, overall_score
-from ..prompts import v3 as prompts
-from ..models.schemas import DESCRIPTION_LIMIT, HEADLINE_LIMIT, BrandReview, Brief, Pick, Review, check_copy
+from .copy_pairs import collect_pairs, export_descriptions
+from ..prompts import v4 as prompts
+from ..models.schemas import BrandReview, Brief, Pick, Review, check_copy
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -29,20 +30,6 @@ class PanelError(Exception):
 
 def mode() -> str:
     return "ai" if os.getenv("GEMINI_API_KEY") else "demo"
-
-
-def collect(drafts, accepted, rejected, limit, target, excluded=()):
-    if not isinstance(drafts, list) or any(not isinstance(item, str) for item in drafts):
-        raise PanelError("The writer returned an invalid draft list.")
-    for draft in drafts:
-        result = check_copy(draft, limit)
-        key = result["text"].casefold()
-        if not result["accepted"]:
-            if result not in rejected:
-                rejected.append(result)
-            continue
-        if key not in excluded and len(accepted) < target:
-            accepted.setdefault(key, result)
 
 
 def index_reviews(payload, schema, expected):
@@ -78,7 +65,7 @@ async def ask(client, prompt, data, temperature):
 
 async def run_ai(brief, feedback=()):
     data = brief.model_dump()
-    headlines, descriptions, rejected = {}, {}, []
+    rows, rejected = [], []
     recent_feedback = list(feedback[:8])
     avoid = {item["text"].casefold() for item in recent_feedback if item["verdict"] == "avoid"}
     async with httpx.AsyncClient(
@@ -88,19 +75,17 @@ async def run_ai(brief, feedback=()):
     ) as client:
         for _ in range(3):
             draft = await ask(client, prompts.WRITER, {
-                **data, "accepted_headlines": list(headlines),
+                **data, "count": TARGET - len(rows) + 4,
                 "client_feedback": recent_feedback,
-                "accepted_descriptions": list(descriptions),
+                "accepted_headlines": [row["text"] for row in rows],
+                "accepted_descriptions": [row["description"] for row in rows],
             }, 0.85)
-            collect(draft["headlines"], headlines, rejected, HEADLINE_LIMIT, TARGET, avoid)
-            collect(draft["descriptions"], descriptions, rejected, DESCRIPTION_LIMIT, 3)
-            if len(headlines) == TARGET and len(descriptions) >= 2:
+            collect_pairs(draft, rows, rejected, avoid, TARGET)
+            if len(rows) == TARGET:
                 break
-        if len(headlines) < TARGET or len(descriptions) < 2:
-            raise PanelError("The writer could not fill the board within the character limits. Try again.")
+        if len(rows) < TARGET:
+            raise PanelError("The writer could not produce 15 distinct ads within the limits. Try again.")
 
-        rows = [{"id": i, "text": item["text"], "count": item["count"]}
-                for i, item in enumerate(headlines.values(), 1)]
         critic_data = {**data, "headlines": rows}
         customer, brand = await asyncio.gather(
             ask(client, prompts.CUSTOMER, critic_data, 0.2),
@@ -126,7 +111,7 @@ async def run_ai(brief, feedback=()):
             raise PanelError("The moderator returned invalid picks. Try again.")
         # Python's stable sort retains the moderator's order within a score tie.
         picks.sort(key=lambda pick: -scores[pick["id"]])
-    return rows, picks, list(descriptions.values()), rejected
+    return rows, picks, export_descriptions(rows, picks), rejected
 
 
 def run_demo(brief, seed=None):
@@ -152,28 +137,23 @@ def run_demo(brief, seed=None):
         ("Explore the Details", "Suggests reading through the product details.", "explore"),
     ]
     if seed:
-        options = [(line, customer_reason, angle) for line, angle, _, _, customer_reason, _ in seed[5]]
-    seed_reviews = {line.casefold(): (customer, brand, brand_reason)
-                    for line, _, customer, brand, _, brand_reason in seed[5]} if seed else {}
-    accepted, rejected = {}, []
-    collect([DEMO_OVER_LIMIT, *(line for line, _, _ in options)], accepted, rejected, HEADLINE_LIMIT, TARGET)
-    if len(accepted) != TARGET:
+        reviews = seed[5]
+    else:
+        scores = {"details": 7, "compare": 8, "plain": 6, "explore": 6}
+        reviews = [(line, angle, scores[angle], 6, reason, "Review your custom rules manually.",
+                    demo_description(product, index)) for index, (line, reason, angle) in enumerate(options, 1)]
+    payload = {"ads": [{"headline": DEMO_OVER_LIMIT, "description": "Sample for the length check."}] +
+                      [{"headline": entry[0], "description": entry[6]} for entry in reviews]}
+    rows, rejected, angles = [], [], {}
+    collect_pairs(payload, rows, rejected, set(), TARGET)
+    if len(rows) != TARGET:
         raise PanelError("Demo templates could not fill the board.")
-    metadata = {line.casefold(): (reason, angle) for line, reason, angle in options}
-    rows, angles = [], {}
-    for identifier, (key, item) in enumerate(accepted.items(), 1):
-        reason, angle = metadata[key]
-        angles[identifier] = angle
-        if seed:
-            score, brand_score, brand_reason = seed_reviews[key]
-        else:
-            score = {"details": 7, "compare": 8, "plain": 6, "explore": 6}[angle]
-            brand_score = 6
-            brand_reason = "Neutral template with no performance claim. Review custom rules manually."
-        rows.append({"id": identifier, "text": item["text"], "count": item["count"],
-                     "customer": {"score": score, "reason": reason},
-                     "brand": {"score": brand_score, "compliant": True if seed else None,
-                               "reason": brand_reason}})
+    metadata = {entry[0]: entry for entry in reviews}
+    for row in rows:
+        _, angle, customer, brand, reason, brand_reason, _ = metadata[row["text"]]
+        angles[row["id"]] = angle
+        row["customer"] = {"score": customer, "reason": reason}
+        row["brand"] = {"score": brand, "compliant": True if seed else None, "reason": brand_reason}
     selected, covered = [], set()
     for _ in range(SHORTLIST_SIZE):
         pick = max((row for row in rows if row["id"] not in selected),
@@ -184,13 +164,31 @@ def run_demo(brief, seed=None):
     picks = [{"id": i, "reason": by_id[i]["customer"]["reason"] +
               (" " + by_id[i]["brand"]["reason"] if seed else
                " Its neutral wording keeps the product the focus.")} for i in selected]
-    descriptions, ignored = {}, []
-    collect([f"Explore {product} and see if it fits what you are looking for.",
-             f"Get to know {product} and review the details.",
-             "Review the product details and see how the offer fits your needs.",
-             "Explore the offer and decide whether it fits your routine."],
-            descriptions, ignored, DESCRIPTION_LIMIT, 3)
-    return rows, picks, list(descriptions.values()), rejected
+    return rows, picks, export_descriptions(rows, picks), rejected
+
+
+def demo_description(product, identifier):
+    name = product if check_copy(product, 28)["accepted"] else "this option"
+    variants = [
+        "See what {} offers and decide whether it fits your needs.",
+        "Explore {} and review the details before you decide.",
+        "Discover the details of {} and compare your options.",
+        "Get to know {} and see what to consider next.",
+        "Review the key details of {} in one place.",
+        "Learn more about {} before making your choice.",
+        "Take a closer look at {} and the options available.",
+        "Consider how {} could fit your everyday plans.",
+        "Read about {} and see if it suits your priorities.",
+        "Find out more about {} and how to get started.",
+        "Review information about {} at your own pace.",
+        "Get an overview of {} and explore the next steps.",
+        "Look into {} and check the details that matter to you.",
+        "Compare {} with your needs before deciding.",
+        "Explore a brief introduction to {} and see what's next.",
+        "Check the details of {} before getting started.",
+        "Decide whether {} is a good fit for your plans.",
+    ]
+    return variants[identifier - 1].format(name)
 
 
 async def run(brief: Brief, seed=None, *, feedback=(), run_mode=None):

@@ -40,6 +40,7 @@ def assert_ranking(board):
     for row in board["headlines"]:
         score = (row["customer"]["score"] + row["brand"]["score"]) / 2
         assert score == row["overall_score"]
+        assert row["description"] and 1 <= row["description_count"] <= 90
         if row["brand"]["compliant"] is not False:
             scores[row["id"]] = score
     assert [scores[pick["id"]] for pick in board["shortlist"]] == sorted(scores.values(), reverse=True)[:5]
@@ -78,6 +79,9 @@ export = list(csv.DictReader(io.StringIO(call(url + "/export.csv?" + params))))
 assert len(export) == 1 and export[0]["Headline 5"] and export[0]["Description 2"]
 for pick in board["shortlist"]:
     assert export[0][f"Headline {pick['rank']}"] == board["headlines"][pick["id"] - 1]["text"]
+assert "Description 5" not in export[0]
+for pick in board["shortlist"][:4]:
+    assert export[0][f"Description {pick['rank']}"] == board["headlines"][pick["id"] - 1]["description"]
 credentials = {"email": f"smoke-{uuid4()}@example.com", "password": "example smoke passphrase 123"}
 session = call("/api/auth/register", "POST", credentials)
 token = session["token"]

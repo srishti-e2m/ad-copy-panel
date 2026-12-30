@@ -5,6 +5,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from .schemas import DESCRIPTION_LIMIT, check_copy
 from ..services.ranking import overall_score
 
 
@@ -24,8 +25,8 @@ async def save(conn, brief, board, mode, seed_key=None, owner_id=None, client_id
     )
     async with conn.cursor() as cursor:
         await cursor.executemany(
-            "INSERT INTO headlines (brief_id,id,text,count) VALUES (%s,%s,%s,%s)",
-            [(identifier, row["id"], row["text"], row["count"]) for row in rows],
+            "INSERT INTO headlines (brief_id,id,text,count,description) VALUES (%s,%s,%s,%s,%s)",
+            [(identifier, row["id"], row["text"], row["count"], row["description"]) for row in rows],
         )
     await save_reviews(conn, identifier, rows, picks)
     return identifier
@@ -54,7 +55,7 @@ async def load(conn, identifier, owner_id=None, client_id=None, include_feedback
     if record is None:
         return None
     rows = await (await conn.execute(
-        """SELECT h.id,h.text,h.count,h.starred,
+        """SELECT h.id,h.text,h.count,h.starred,h.description,
                   jsonb_build_object('score', c.score, 'reason', c.reason) AS customer,
                   jsonb_build_object('score', b.score, 'reason', b.reason,
                                      'compliant', b.compliant) AS brand
@@ -66,6 +67,8 @@ async def load(conn, identifier, owner_id=None, client_id=None, include_feedback
     )).fetchall()
     for row in rows:
         row["overall_score"] = overall_score(row)
+        if row["description"]:
+            row["description_count"] = check_copy(row["description"], DESCRIPTION_LIMIT)["count"]
     picks = await (await conn.execute(
         "SELECT headline_id AS id,rank,reason FROM shortlists WHERE brief_id=%s ORDER BY rank",
         (identifier,),

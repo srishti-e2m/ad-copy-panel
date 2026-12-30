@@ -5,7 +5,7 @@ from unittest.mock import patch
 import httpx
 
 from backend.app.services import panel
-from backend.app.prompts import v3 as prompts
+from backend.app.prompts import v4 as prompts
 from backend.app.models.schemas import Brief, Review, check_copy
 from seed.briefs import SEEDS
 
@@ -35,7 +35,10 @@ class ValidationTests(unittest.TestCase):
                 self.assertEqual([scores[p["id"]] for p in picks], sorted(scores.values(), reverse=True)[:5])
                 if seed:
                     self.assertGreater(len(set(scores.values())), 3)
-                self.assertTrue(2 <= len(descriptions) <= 4)
+                self.assertEqual(len({row["description"] for row in rows}), 15)
+                self.assertTrue(all(check_copy(row["description"], 90)["accepted"] for row in rows))
+                self.assertEqual([d["text"] for d in descriptions],
+                                 [rows[pick["id"] - 1]["description"] for pick in picks[:4]])
                 self.assertTrue(all(item["count"] <= 90 for item in descriptions))
                 self.assertGreater(rejected[0]["count"], 30)
 
@@ -50,6 +53,18 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in eligible], [2, 3, 4, 5, 6, 7])
         self.assertEqual([item["overall_score"] for item in eligible], [9.5, 9, 8.5, 8, 7.5, 7.5])
         self.assertEqual(panel.moderator_pool(rows[:5]), ([], []))
+
+    def test_pair_integrity(self):
+        rows, rejected = [], []
+        panel.collect_pairs({"ads": [
+            {"headline": "Bad description", "description": "漢" * 46},
+            {"headline": "First", "description": "A" * 90},
+            {"headline": "Duplicate", "description": "a" * 90},
+            {"headline": "Second", "description": "New detail"},
+        ]}, rows, rejected, set(), 15)
+        self.assertEqual(rejected[0]["kind"], "Description")
+        self.assertEqual([(row["text"], row["description"]) for row in rows],
+                         [("First", "A" * 90), ("Second", "New detail")])
 
     def test_review_ids_must_match(self):
         with self.assertRaises(panel.PanelError):
@@ -68,9 +83,10 @@ class AgentFlowTests(unittest.IsolatedAsyncioTestCase):
             if prompt == prompts.WRITER:
                 self.assertEqual(data["client_feedback"], feedback[:8])
                 if data["accepted_headlines"]:
-                    return {"headlines": [f"Clinic draft {i}" for i in range(1, 16)], "descriptions": []}
-                return {"headlines": ["SKIP THIS", "Clinic draft 1", "clinic draft 1", "X" * 31],
-                        "descriptions": ["Review your appointments.", "Plan the week."]}
+                    return {"ads": [{"headline": f"Clinic draft {i}", "description": f"Description {i}"}
+                                    for i in range(1, 16)]}
+                return {"ads": [{"headline": line, "description": f"Description {i}"}
+                                for i, line in enumerate(["SKIP THIS", "Clinic draft 1", "clinic draft 1", "X" * 31])]}
             self.assertNotIn("client_feedback", data)
             if prompt == prompts.CUSTOMER:
                 return {"reviews": [{"id": row["id"], "score": 9 if row["id"] <= 5 else 7,
@@ -88,7 +104,7 @@ class AgentFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("SKIP THIS", [item["text"] for item in rows])
         self.assertEqual([item["id"] for item in picks], [4, 3, 2, 5, 7])
         self.assertEqual(len(rows), 15)
-        self.assertEqual(len(descriptions), 2)
+        self.assertEqual(len(descriptions), 4)
         self.assertEqual(rejected[0]["count"], 31)
         self.assertEqual(sum(prompt == prompts.WRITER for prompt, _ in calls), 2)
         self.assertGreater(dict(calls)[prompts.WRITER], dict(calls)[prompts.CUSTOMER])

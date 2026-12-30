@@ -79,7 +79,9 @@ async def boards(account: Annotated[dict, Depends(required_account)], response: 
     response.headers["Cache-Control"] = "no-store"
     async with await connect() as conn:
         return await (await conn.execute(
-            """SELECT id,product,mode,created_at,client_id FROM briefs WHERE owner_id=%s
-               ORDER BY created_at DESC LIMIT 100""",
+            """SELECT b.id,b.product,b.mode,b.created_at,b.client_id,c.name AS client_name,
+                      (SELECT count(*) FROM headlines h WHERE h.brief_id=b.id AND h.starred) AS saved_count
+               FROM briefs b LEFT JOIN clients c ON c.id=b.client_id
+               WHERE b.owner_id=%s ORDER BY b.created_at DESC LIMIT 100""",
             (account["id"],),
         )).fetchall()
