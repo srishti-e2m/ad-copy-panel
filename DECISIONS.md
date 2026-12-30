@@ -1,21 +1,43 @@
-# Design decisions
+# Project decisions
 
-## Four model calls with distinct responsibilities
+## 1. What I built
 
-The writer drafts copy at temperature 0.85. After server-side validation, the customer and brand critics run concurrently at 0.2 and 0.1. The moderator runs at 0.2 and sees only headlines the brand manager marked compliant. Roles and scoring rubrics live in `backend/app/prompts.py`. Criteria and prose remain model judgments.
+Ad Copy Panel turns a brief into 15 Google Ads headlines, two independent critiques, and a ranked shortlist of five.
+The review board supports stars, character-limit checks, descriptions and CSV export.
 
-## Validation and failure behavior
+## 2. Why this approach
 
-The server trims and NFC-normalizes text, counts East Asian wide and full-width characters as two, and rejects empty, multiline, and over-limit assets. The writer gets up to three attempts to supply 15 unique headlines and at least two descriptions. Critic IDs must cover every headline exactly once. Moderator picks must be five unique eligible IDs. Invalid provider responses produce a visible error before any new board is stored.
+React renders the brief and board from server state. FastAPI manages the workflow, and PostgreSQL preserves the full result in one transaction. I considered one model prompt for the whole workflow. Separate prompts let each critic score from its own perspective and let code validate drafts before anyone reviews them.
 
-## Storage
+## 3. Data model
 
-PostgreSQL stores briefs, headlines, individual scores and ordered shortlist picks in separate tables. A board is committed in one transaction. The brief stores description and rejected-draft snapshots as JSONB. Stars are explicit PostgreSQL updates and survive a reload. Startup applies the initial schema and seeds five example boards in one locked transaction. Boards are identified by unlisted UUIDs, and access and stars are shared with anyone who has the board link.
+A brief has many headlines. Each headline has one score per critic and at most one shortlist position. Score and shortlist rows reference the composite headline key. Descriptions and rejected drafts are snapshots attached to the brief. A numbered SQL migration creates the schema, and startup loads the fictional examples once.
 
-## Demo and AI mode
+## 4. Where AI is used and how
 
-Compose starts in demo mode when the API key is empty. Seed boards are deterministic examples. Custom demo briefs get template copy and heuristic feedback with a visible label. Custom rules receive model review when AI mode is enabled. Descriptions are checked for length and are available for manual brand review.
+Gemini drafts copy at temperature 0.85, scores as the customer at 0.2 and the brand manager at 0.1, and shortlists at 0.2. The critics run concurrently. Python counts characters, removes duplicate drafts, checks that both critics score every headline, and verifies that all five picks exist and passed brand review. Role instructions are versioned in `backend/app/prompts/v1.py`.
 
-## Hosting
+## 5. How I handled messy input
 
-The frontend uses static HTML, CSS and JavaScript. Nginx proxies API calls in Compose. Vercel builds a static bundle with the Railway API origin in a public config file. Railway hosts the API and a managed PostgreSQL instance. A two-run per-process concurrency cap keeps the classroom demo responsive. The demo assumes fictional input and open link access.
+Required fields are trimmed and length-limited. Drafts are NFC-normalized and checked for single-line printable content and character limits. Case-insensitive duplicates are dropped. The writer gets three attempts. Unparseable responses, missing scores, and invalid shortlist picks fail before a board is saved. A panel run has a 115-second deadline. The brief form takes text fields.
+
+## 6. Architecture and deployment
+
+Docker Compose runs React behind Nginx, FastAPI, and PostgreSQL. Nginx proxies local API requests. The production targets are Vercel for the Vite build and Railway for FastAPI and PostgreSQL. The backend keeps its database URL and Gemini key server-side.
+
+## 7. Cost and limits
+
+Seeded demo mode makes zero model calls. A successful live run usually makes four Gemini requests or up to six if the writer retries. Eligible free-tier usage has no per-run charge. Paid cost depends on model input and output tokens. Request or daily quota can run out first because each brief makes several calls and both critics run in parallel. The backend allows two live panel runs per process. [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Gemini rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
+
+## 8. What I skipped and what I’d add next
+
+Login and private workspaces are outside this demo. A board uses an unlisted UUID, and anyone with its link can update favourites. Next I would add authenticated ownership and separate brand review for descriptions.
+
+## 9. Demo steps and what happened in each
+
+1. Opened the fictional Chairside Planner brief and viewed 15 headlines.
+2. Reviewed the customer and brand scores and their reasons. Toggled a favourite and used the Starred filter.
+3. Tried the over-limit example. Its 53-character count exceeded the maximum of 30.
+4. Reviewed the five ranked moderator picks and their reasons.
+
+The README screenshot shows the seeded demo board. Live AI output depends on the configured Gemini project and quota.

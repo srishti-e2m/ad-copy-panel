@@ -23,13 +23,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - run: pip install -r backend/requirements.txt
-      - run: python -m unittest discover -s tests -v
-        working-directory: backend
-      - run: node --check app.js && node build.mjs
+      - run: python -m unittest discover -s backend/tests -v
+      - run: npm ci && npm run build
         working-directory: frontend
         env:
-          PUBLIC_API_BASE_URL: https://example.com
+          VITE_API_BASE_URL: https://example.com
       - run: docker compose up --build --detach --wait --wait-timeout 120
       - run: python backend/tests/smoke.py
       - if: failure()

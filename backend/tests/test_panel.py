@@ -1,9 +1,10 @@
 import unittest
 from unittest.mock import patch
 
-from app import panel, prompts
-from app.models import Brief, Review, check_copy
-from app.seeds import SEEDS
+from backend.app.services import panel
+from backend.app.prompts import v1 as prompts
+from backend.app.models.schemas import Brief, Review, check_copy
+from seed.briefs import SEEDS
 
 
 class ValidationTests(unittest.TestCase):
