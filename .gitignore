@@ -10,3 +10,4 @@ dist/
 .railway/
 *.pem
 *.key
+*-demo-sign-in.txt

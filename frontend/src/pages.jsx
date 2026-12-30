@@ -8,7 +8,7 @@ const perspectives = [
     description: "I can see how this would help me organise appointments between patients." },
   { role: "Brand manager", mark: "◇", title: "Plan Your Clinic Day", score: "8 / 10", label: "Brand fit",
     description: "Practical wording, with no superlatives or promises about clinical outcomes." },
-  { role: "Moderator", mark: "✓", title: "Plan Your Clinic Day", score: "01 / 05", label: "Shortlist position",
+  { role: "Moderator", mark: "✓", title: "Plan Your Clinic Day", score: "8.5 / 10", label: "Overall score",
     description: "Pairs a clear use case with a credible promise that respects the brand's rules." },
 ];
 
@@ -107,9 +107,11 @@ export function Guide() {
         ["✦", "Copywriter", "Drafts distinct headlines and descriptions from the campaign brief."],
         ["◉", "Customer persona", "Scores whether each headline speaks to the audience’s search intent."],
         ["◇", "Brand manager", "Flags rule violations and scores how well the wording fits the brand."],
-        ["✓", "Moderator", "Selects five eligible headlines and explains each choice."],
+        ["✓", "Moderator", "Ranks the five highest brand-approved scores, breaks ties and explains each choice."],
       ].map(([mark, title, detail]) => <article key={title}><span>{mark}</span><h3>{title}</h3><p>{detail}</p></article>)}
     </section>
+    <p className="guide-scoring"><strong>How the panel ranks ideas</strong> — A customer score of 9 and a brand score of 8 give an overall score of 8.5/10.
+      A brand violation rules out a headline regardless of its score. For ties the moderator favours specific, distinct ideas.</p>
     <a className="action action-dark" href="/workspace">Open workspace ↗</a>
   </main>;
 }
@@ -202,7 +204,10 @@ export function Account() {
           <a href={`/workspace?brief=${board.id}`}><span><strong>{board.product}</strong>
             <small>{new Date(board.created_at).toLocaleDateString()} · {board.mode === "ai" ? "AI panel" : "Demo panel"}</small></span><span>↗</span>
           </a></li>)}</ul>}
-        {email && <a className="action action-dark" href="/workspace">Open workspace ↗</a>}
+        {email && <div className="check-actions">
+          <a className="action action-dark" href="/clients">View clients ↗</a>
+          <a className="action" href="/workspace">Open workspace ↗</a>
+        </div>}
       </section>}
   </main>;
 }

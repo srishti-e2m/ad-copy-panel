@@ -1,4 +1,9 @@
-export const defaults = { query: "", view: "all", brand: "any", minimum: "", sort: "draft" };
+export const defaults = { query: "", view: "all", brand: "any", minimum: "", sort: "rank" };
+
+// Older deployments may still return only the two component scores.
+export function overall(row) {
+  return row.overall_score ?? (row.customer.score + row.brand.score) / 2;
+}
 
 const viewChecks = {
   all: () => true,
@@ -17,12 +22,13 @@ const brandChecks = {
 export function filterRows(rows, filters, ranks) {
   const query = filters.query.trim().toLowerCase();
   const minimum = Number(filters.minimum);
+  const byRank = (a, b) => (ranks.get(a.id) ?? ranks.size + 1) - (ranks.get(b.id) ?? ranks.size + 1);
   const sort = {
     draft: (a, b) => a.id - b.id,
-    rank: (a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity),
+    rank: (a, b) => byRank(a, b) || overall(b) - overall(a),
     customer: (a, b) => b.customer.score - a.customer.score,
     brand: (a, b) => b.brand.score - a.brand.score,
-    average: (a, b) => (b.customer.score + b.brand.score) - (a.customer.score + a.brand.score),
+    overall: (a, b) => overall(b) - overall(a) || byRank(a, b),
     shortest: (a, b) => a.count - b.count,
   }[filters.sort];
   return rows.filter(row =>
@@ -60,7 +66,7 @@ export function ReviewFilters({ filters, onChange, rows, shown, canReview }) {
       <label>Sort by<select value={filters.sort} onChange={set("sort")}>
         <option value="draft">Draft order</option><option value="rank">Moderator rank</option>
         <option value="customer">Customer score</option><option value="brand">Brand score</option>
-        <option value="average">Average critic score</option><option value="shortest">Fewest characters</option>
+        <option value="overall">Overall score</option><option value="shortest">Fewest characters</option>
       </select></label>
     </div>
     <div className="filter-footer"><span role="status">Showing {shown} of {rows.length}</span>

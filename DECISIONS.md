@@ -17,6 +17,10 @@ An account can have multiple clients. A composite foreign key keeps each assigne
 
 Gemini drafts copy at temperature 0.85, scores as the customer at 0.2 and the brand manager at 0.1, and shortlists at 0.2. The critics run concurrently. Python counts characters, removes duplicate drafts, checks that both critics score every headline, and verifies that all five picks exist and passed brand review. Prompt v2 extends the v1 writer with up to eight examples per client, prioritising explicit feedback over stars. Only the writer sees this context, keeping critic scores independent of reviewer preferences. Filter and sort controls leave the moderator’s order intact.
 
+The v3 moderator receives all brand-approved headlines at or above fifth place. The API uses equal weights because the mentor brief values both perspectives and we have no campaign evidence to justify favouring either. A hard brand check prevents a high customer score from offsetting a violation. Scores determine the order. The moderator breaks ties using specificity and variety and explains the picks. This makes the ranking easy to audit, with the trade-off that similar high-scoring headlines can both qualify. The score measures critic opinion. Testing real ads would be necessary to validate click performance.
+
+The server derives overall scores from the two stored ratings. Migration 004 records which policy selected each shortlist. The seed loader refreshes only the five public samples in place. Existing user boards keep their picks, reasons and exports.
+
 ## 5. How I handled messy input
 
 Required fields are trimmed and length-limited. Drafts are NFC-normalized and checked for single-line printable content and character limits. Case-insensitive duplicates are dropped. The writer gets three attempts. Unparseable responses, missing scores, and invalid shortlist picks fail before a board is saved. A panel run has a 115-second deadline. The brief form takes text fields.
@@ -38,6 +42,6 @@ Accounts use Argon2id password hashes and opaque server-side sessions that expir
 1. Opened the fictional Chairside Planner brief and viewed 15 headlines.
 2. Reviewed the customer and brand scores and their reasons. Toggled a favourite and used the Starred filter.
 3. Tried the over-limit example. Its 53-character count exceeded the maximum of 30.
-4. Reviewed the five ranked moderator picks and their reasons.
+4. Compared the five overall scores with the component ratings and checked the exported headline order.
 
 The README screenshot shows the homepage and its example panel. Live AI output depends on the configured Gemini project and quota.

@@ -1,5 +1,5 @@
 import { Clients } from "./clients";
-import { defaults, filterRows, ReviewFilters } from "./review-filters";
+import { defaults, filterRows, overall, ReviewFilters } from "./review-filters";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -166,22 +166,35 @@ function Board({ board, readOnly = false, onStarCount }) {
     onStarCount?.(boardId, starred ? 1 : -1);
   }
   const byId = new Map(board.headlines.map(row => [row.id, row]));
-  const reviewType = board.mode === "ai" ? "AI agent reviews" : board.seed_key ? "Sample reviews" :
-    "Template reviews · Check custom brand rules manually";
-
+  const ai = board.mode === "ai";
+  const legacy = board.ranking_method !== "overall_v1";
+  const manual = board.headlines.some(row => row.brand.compliant == null);
+  const reviewType = ai ? "AI agent reviews" : manual ? "Template reviews · Manual brand check needed" : "Sample reviews";
+  const rankRule = legacy
+    ? "This saved board used the earlier ranking method. Overall scores are shown for comparison. The original picks are unchanged."
+    : ai
+      ? "The five highest scores that pass brand review qualify. The moderator breaks ties using specificity and variety."
+      : "The five highest sample scores qualify. Ties favour a new angle, then the earlier draft.";
   return <>
     <section className="shortlist">
       <div className="shortlist-heading">
-        <div><p className="eyebrow">MODERATOR’S PICKS</p><h2>Final shortlist</h2></div>
+        <div><p className="eyebrow">{ai ? "MODERATOR’S PICKS" : "DEMO PICKS"}</p><h2>Final shortlist</h2></div>
         <span className="pill">Top 5</span>
       </div>
-      <p className="rank-info">{board.mode === "ai"
-        ? "Only brand-approved headlines qualify. The moderator weighs customer relevance, brand fit and variety across the five picks. The average gives each critic equal weight and is only a sorting option."
-        : "Template ranking favours a new angle first, then the sum of both scores, then earlier drafts. Check custom rules manually."}</p>
-      <ol id="picks">{board.shortlist.map(pick => <li key={pick.id}>
-        <span className="rank">{pick.rank}</span>
-        <div><strong>{byId.get(pick.id).text}</strong><p>{pick.reason}</p></div>
-      </li>)}</ol>
+      <p className="rank-info"><strong>Overall score = (Customer + Brand) ÷ 2.</strong> {rankRule}
+        {manual && " These templates need a manual brand check."}</p>
+      <ol id="picks">{board.shortlist.map(pick => {
+        const row = byId.get(pick.id);
+        return <li key={pick.id}>
+          <span className="rank">{pick.rank}</span>
+          <div className="pick-copy">
+            <strong>{row.text}</strong>
+            <p>{pick.reason}</p>
+            <span className="pick-critics">Customer {row.customer.score}/10 · Brand {row.brand.score}/10</span>
+          </div>
+          <div className="pick-score"><span>Overall</span><b>{overall(row).toFixed(1)}<small>/10</small></b></div>
+        </li>;
+      })}</ol>
     </section>
     <section className="surface review">
       <div className="review-heading">
@@ -191,12 +204,16 @@ function Board({ board, readOnly = false, onStarCount }) {
       <ReviewFilters filters={filters} onChange={setFilters} rows={headlines} shown={rows.length} canReview={canReview} />
       <Status message={error} kind="error" />
       <div className="table-wrap enter"><table>
-        <thead><tr><th scope="col">Copywriter</th><th scope="col">Customer persona</th><th scope="col">Brand manager</th>
+        <thead><tr><th scope="col">Copywriter</th><th scope="col">Overall</th><th scope="col">Customer persona</th><th scope="col">Brand manager</th>
           <th scope="col"><span className="sr-only">Favourite</span></th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.id}>
           <td><strong>{row.text}</strong><small>{row.count} / 30 characters</small>
-            <small>{ranks.has(row.id) && `Pick #${ranks.get(row.id)} · `}Avg {((row.customer.score + row.brand.score) / 2).toFixed(1)}/10</small>
             {canReview && <Feedback boardId={board.id} row={row} update={update} />}</td>
+          <td className="overall-cell">
+            <span>{overall(row).toFixed(1)}/10</span>
+            {ranks.has(row.id) && <small>Pick #{ranks.get(row.id)}</small>}
+            {row.brand.compliant === false && <small className="excluded">Excluded</small>}
+          </td>
           <Score review={row.customer} /><Score brand review={row.brand} />
           <td>{readOnly ? (row.starred ? "★" : "") : <StarButton boardId={board.id} row={row} onChange={onStar} onError={setError} />}</td>
         </tr>)}</tbody>
@@ -339,7 +356,8 @@ function Workspace() {
               <button className="primary" type="submit" disabled={!mode || running}><span aria-hidden="true">✦</span> Run panel</button>
             </form>
             {runStatus && <Status {...runStatus} />}
-            {fallback && <button className="secondary" onClick={event => run(event, true)}>Use templates · no extra Gemini tokens</button>}
+            {mode === "ai" && <button type="button" className={fallback ? "secondary" : "text-button"} disabled={running}
+              onClick={event => run(event, true)}>{fallback ? "Use templates · no extra Gemini tokens" : "Run demo · no Gemini tokens"}</button>}
           </section>
           <details className="surface disclosure tools-drawer" open><summary>Headline tools</summary><CharacterCheck /></details>
         </aside>
